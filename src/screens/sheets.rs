@@ -5,7 +5,8 @@ use crate::state::{
 };
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, action_row, button, link_button, section_label, setting_row, sheet_transition,
+    ButtonKind, Insets, action_row, button, link_button, markdown_blocks, section_label,
+    setting_row, sheet_transition,
 };
 
 const RUNE_LICENSE: &str = include_str!("../../assets/licenses/RUNE-LICENSE.txt");
@@ -441,13 +442,7 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                             .padding(S3)
                             .radius(R_MD)
                             .fill(ui.p.surface2)
-                            .child(
-                                text(notes)
-                                    .font(ui.ty.body_small())
-                                    .color(ui.text2())
-                                    .wrap()
-                                    .selectable(true),
-                            ),
+                            .child(markdown_blocks(ui, &notes)),
                     );
                 }
                 content.child(

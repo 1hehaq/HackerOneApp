@@ -1,6 +1,6 @@
 [package]
 name = "h1-mobile"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 description = "HackerOne — an independent, unofficial HackerOne mobile client built with Rune"
 license = "MIT"

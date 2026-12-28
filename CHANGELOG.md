@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — 2026-12-28
+
+### Fixed
+
+- Update prompt now renders release notes as Markdown instead of showing raw headings and bullets.
+
 ## 0.3.0 — 2026-12-28
 
 ### Added
