@@ -1,17 +1,17 @@
 {
-  "version": "0.3.1",
-  "version_code": 5,
+  "version": "1.3.1",
+  "version_code": 6,
   "published_at": "2026-12-28",
-  "release_url": "https://github.com/1hehaq/h1app/releases/tag/v0.3.1",
-  "notes": "## HackerOne 0.3.1\n\n### Fixed\n\n- Update prompt now renders release notes as Markdown instead of showing raw headings and bullets.\n\n### Notes\n\n- Release APKs are debug-signed. Verify checksums with `SHA256SUMS.txt`.\n- Independent and unofficial; not affiliated with or endorsed by HackerOne.",
+  "release_url": "https://github.com/1hehaq/h1app/releases/tag/v1.3.1",
+  "notes": "## HackerOne 1.3.1\n\nFirst public release.\n\n### Changed\n\n- Removed the test notification action, the Test burner panel, and the in-app open-source licenses screen.\n- Simplified **About** to version/update controls, a credit to [@1hehaq](https://github.com/1hehaq), a GitHub link, and a short independence/privacy note.\n- Added the Dither Void launch video to the website and README.\n- Updated the website, screenshots, and release metadata for 1.3.1.\n\n### Fixed\n\n- Reports now load past the first 50 items by requesting explicit page numbers and de-duplicating results, instead of stopping when the API omits `links.next`.\n\n### Notes\n\n- Release APKs are debug-signed. Verify checksums with `SHA256SUMS.txt`.\n- Independent and unofficial; not affiliated with or endorsed by HackerOne.",
   "downloads": {
-    "android_arm64": "https://github.com/1hehaq/h1app/releases/download/v0.3.1/h1-mobile-0.3.1-arm64-v8a.apk",
-    "android_x86_64": "https://github.com/1hehaq/h1app/releases/download/v0.3.1/h1-mobile-0.3.1-x86_64.apk",
-    "linux_x86_64": "https://github.com/1hehaq/h1app/releases/download/v0.3.1/h1-mobile-0.3.1-linux-x86_64"
+    "android_arm64": "https://github.com/1hehaq/h1app/releases/download/v1.3.1/h1-mobile-1.3.1-arm64-v8a.apk",
+    "android_x86_64": "https://github.com/1hehaq/h1app/releases/download/v1.3.1/h1-mobile-1.3.1-x86_64.apk",
+    "linux_x86_64": "https://github.com/1hehaq/h1app/releases/download/v1.3.1/h1-mobile-1.3.1-linux-x86_64"
   },
   "sha256": {
-    "android_arm64": "ef81755bbd69b465b948c26f73351473e383125ca8fb18f05aba336241520f2f",
-    "android_x86_64": "66eed60cf9c99bf5e33a00ec84efa2645287e9ceb3f8fc03158c4f3ccad5cb15",
-    "linux_x86_64": "07d464964bfc0bb889ae4a8320c7c5399d25c8d8aa2feca2202bcf030bcce864"
+    "android_arm64": "44e2b595ec40bd8e4a0b99eb1aaaaf7d4b4c583e1cb237a45901ccf360c4e37e",
+    "android_x86_64": "bc92687ad233e87f8c76bad10b2aebae0c683a515ec511a78835ce48cff71046",
+    "linux_x86_64": "390c7f4042b9ee9dec3d53bb851c37242df558e15e6cd8b32db684ebbf4e7bce"
   }
 }
