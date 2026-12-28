@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — 2026-12-28
+
+### Changed
+
+- Notifications now use the white H1 mark as both the status-bar small icon and the notification large icon, for Rune notifications and Android background checks, instead of the full dither launcher icon.
+- Test notification now previews a realistic program response: **Acme Security** — “New comment on your report: We're reviewing this now.”
+- Added a **Test burner** panel in Settings to trigger every notification type: comment, bounty awarded, report triaged, report resolved, mention, invitation, payout, program update, new report, and no-preview content tier.
+- Notification type labels now recognize payout and mention notifications.
+
 ## 0.2.0 — 2026-12-28
 
 Rebuilt the app from scratch on the first Dither Void design system.

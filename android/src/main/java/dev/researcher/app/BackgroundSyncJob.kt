@@ -13,6 +13,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.Log
 import dev.rune.RuneActivity
@@ -274,17 +275,16 @@ class BackgroundSyncJob : JobService() {
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                val icon = context.applicationInfo.icon.takeIf { it > 0 }
-                    ?: android.R.drawable.sym_def_app_icon
-                val notification = Notification.Builder(context, CHANNEL_SILENT)
+                val builder = Notification.Builder(context, CHANNEL_SILENT)
                     .setContentTitle(n.title())
                     .setContentText(n.body())
-                    .setSmallIcon(icon)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setAutoCancel(true)
                     .setGroup(GROUP)
                     .setContentIntent(pi)
-                    .build()
-                nm.notify(notifId, 0, notification)
+                BitmapFactory.decodeResource(context.resources, R.drawable.notification_mark)
+                    ?.let { builder.setLargeIcon(it) }
+                nm.notify(notifId, 0, builder.build())
                 true
             } catch (t: Throwable) {
                 Log.w(TAG, "Post failed: ${t.javaClass.simpleName}")

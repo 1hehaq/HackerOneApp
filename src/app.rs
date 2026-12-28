@@ -9,6 +9,15 @@ use crate::view;
 pub use crate::state::State;
 
 pub fn start() {
+    #[cfg(target_os = "android")]
+    if let Some(dir) = rune::android::files_dir() {
+        let raw = std::fs::read_to_string(dir.join("notification_icon_id"));
+        if let Ok(raw) = raw {
+            if let Ok(id) = raw.trim().parse::<i32>() {
+                rune_notify::android::set_small_icon(id);
+            }
+        }
+    }
     let _ = rune_notify::register(&rune_notify::Identity::new("dev.researcher.app", "HackerOne"));
 
     let (click_tx, click_rx) = mpsc::channel::<(String, String)>();

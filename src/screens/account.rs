@@ -667,6 +667,17 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(divider(ui))
         .child(setting_row(
             ui,
+            "Test burner",
+            Some("Trigger every notification type"),
+            text("Open").font(ui.ty.caption_medium()).color(ui.accent_text()),
+            |s, tx| {
+                s.sheet = Some(Sheet::TestNotifications);
+                tx.haptic(Haptic::Selection);
+            },
+        ))
+        .child(divider(ui))
+        .child(setting_row(
+            ui,
             "Permission",
             None,
             permission_trailing,
@@ -807,7 +818,7 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
     content = content.child(card(ui, about));
 
     content = content.child(
-        text("HackerOne 0.2.0")
+        text("HackerOne 0.2.1")
             .font(ui.ty.caption())
             .color(ui.text3())
             .w_full()
@@ -844,7 +855,7 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
                 )
                 .child(text("HackerOne").font(ui.ty.title()).color(ui.p.text))
                 .child(
-                    text("Version 0.2.0")
+                    text("Version 0.2.1")
                         .font(ui.ty.mono_small())
                         .color(ui.text3()),
                 ),
@@ -907,8 +918,9 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(section_label(ui, "Limits"));
     for line in [
         "Read-only: no submissions, comments, or state changes",
-        "Local notifications only; no remote push when closed",
-        "Polling runs only while the app is open",
+        "Local notifications only; no remote push",
+        "Android background checks run about every 15 min",
+        "Desktop polls only while the app is open",
         "Attachments open in your browser",
         "App lock is Android-only in the pinned Rune revision",
         "iOS builds require macOS and Xcode",

@@ -603,6 +603,8 @@ impl Notification {
         else if t.contains("bounty") { "Bounty".to_string() }
         else if t.contains("state") || t.contains("triaged") || t.contains("resolved") { "Status".to_string() }
         else if t.contains("invitation") { "Invitation".to_string() }
+        else if t.contains("payout") { "Payout".to_string() }
+        else if t.contains("mention") { "Mention".to_string() }
         else if t.contains("report") { "Report".to_string() }
         else { "Update".to_string() }
     }
@@ -1721,6 +1723,17 @@ mod tests {
         assert_eq!(n.route(), "report/456");
         n.url = Some("https://evil.example/reports/789".into());
         assert_eq!(n.route(), "notifications");
+    }
+
+    #[test]
+    fn notification_type_labels_cover_payout_and_mention() {
+        let mut n = Notification::default();
+        n.notification_type = "payout-sent".into();
+        assert_eq!(n.type_label(), "Payout");
+        n.notification_type = "mention".into();
+        assert_eq!(n.type_label(), "Mention");
+        n.notification_type = "comment-posted".into();
+        assert_eq!(n.type_label(), "Comment");
     }
 
     #[test]

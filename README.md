@@ -11,7 +11,7 @@ This app is **unofficial and not affiliated with, endorsed by, or sponsored by H
 - **Inbox first** — needs-action, open, and resolved reports with search, sorting, severity, state, and bounty context.
 - **Report timelines** — summary, structured scope, weakness, bounties, duplicate links, activity, and attachments.
 - **Program intelligence** — overview, structured scope and exclusions, bounty table, policy versions, updates, weaknesses, and custom fields.
-- **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications. On Android, a background JobScheduler check runs about every 15 minutes and can notify while the app is closed.
+- **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications with the white H1 mark. On Android, a background JobScheduler check runs about every 15 minutes and can notify while the app is closed. Settings includes a **Test burner** panel to trigger every notification type.
 - **Hacktivity** — in-app disclosed-report feed with filters, search, and sorting; opens disclosures inside the app instead of the browser.
 - **Account** — profile stats, earnings, payouts, invitations, hacktivity, and report intents.
 - **Privacy** — API token in the OS credential store, fail-closed encrypted local cache, app-switcher privacy cover, optional device lock, and Android screen-capture blocking.
@@ -35,7 +35,7 @@ This app is **unofficial and not affiliated with, endorsed by, or sponsored by H
 
 This app is a **read-first companion**. It does not submit reports, post comments, or change report state. Report intents and invitations are shown read-only; continue those actions on HackerOne.
 
-Notifications are **local only**. HackerOne does not provide remote push for personal API tokens. On Android, the app schedules a background check about every 15 minutes with JobScheduler and can post local notifications while the app is closed; on desktop it polls while the app is open. Background checks are best-effort and depend on Android battery and network scheduling.
+Notifications are **local only**. HackerOne does not provide remote push for personal API tokens. On Android, the app schedules a background check about every 15 minutes with JobScheduler and can post local notifications while the app is closed; on desktop it polls while the app is open. Background checks are best-effort and depend on Android battery and network scheduling. The **Test burner** panel in Settings posts every notification type with realistic program content so you can preview delivery and routing.
 
 Attachments open in your browser. The app does not embed a browser.
 

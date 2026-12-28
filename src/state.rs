@@ -178,6 +178,118 @@ pub enum NotificationFilter {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestNotificationKind {
+    Comment,
+    Bounty,
+    Triaged,
+    Resolved,
+    Mention,
+    Invitation,
+    Payout,
+    ProgramUpdate,
+    NewReport,
+    NoPreview,
+}
+
+impl TestNotificationKind {
+    pub const ALL: [Self; 10] = [
+        Self::Comment,
+        Self::Bounty,
+        Self::Triaged,
+        Self::Resolved,
+        Self::Mention,
+        Self::Invitation,
+        Self::Payout,
+        Self::ProgramUpdate,
+        Self::NewReport,
+        Self::NoPreview,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Comment => "comment",
+            Self::Bounty => "bounty",
+            Self::Triaged => "triaged",
+            Self::Resolved => "resolved",
+            Self::Mention => "mention",
+            Self::Invitation => "invitation",
+            Self::Payout => "payout",
+            Self::ProgramUpdate => "program-update",
+            Self::NewReport => "report",
+            Self::NoPreview => "no-preview",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Comment => "Comment",
+            Self::Bounty => "Bounty awarded",
+            Self::Triaged => "Report triaged",
+            Self::Resolved => "Report resolved",
+            Self::Mention => "Mention",
+            Self::Invitation => "Invitation",
+            Self::Payout => "Payout sent",
+            Self::ProgramUpdate => "Program update",
+            Self::NewReport => "New report",
+            Self::NoPreview => "No preview",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Comment => "Program comment on your report",
+            Self::Bounty => "$500 bounty on your report",
+            Self::Triaged => "Report moved to Triaged",
+            Self::Resolved => "Report marked Resolved",
+            Self::Mention => "You were mentioned in a comment",
+            Self::Invitation => "Invite to a private program",
+            Self::Payout => "Payout confirmation",
+            Self::ProgramUpdate => "Scope or rewards changed",
+            Self::NewReport => "Report submitted or updated",
+            Self::NoPreview => "Content tier: none",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Payout | Self::NewReport => "HackerOne",
+            Self::NoPreview => "New HackerOne notification",
+            _ => "Acme Security",
+        }
+    }
+
+    pub fn body(self) -> &'static str {
+        match self {
+            Self::Comment => "New comment on your report: We're reviewing this now.",
+            Self::Bounty => "Bounty awarded: $500 for 'Stored XSS in search'.",
+            Self::Triaged => "Your report 'Stored XSS in search' was triaged.",
+            Self::Resolved => "Your report 'Stored XSS in search' was resolved.",
+            Self::Mention => "You were mentioned in a comment on 'Stored XSS in search'.",
+            Self::Invitation => "You're invited to a private program: Acme Security.",
+            Self::Payout => "Payout of $500 sent via PayPal.",
+            Self::ProgramUpdate => "New program update: expanded scope and rewards.",
+            Self::NewReport => "New report activity on 'Stored XSS in search'.",
+            Self::NoPreview => "Open HackerOne to view this update.",
+        }
+    }
+
+    pub fn route(self) -> &'static str {
+        match self {
+            Self::Bounty | Self::Payout => "earnings",
+            Self::Invitation => "invitations",
+            _ => "notifications",
+        }
+    }
+
+    pub fn urgency(self) -> rune_notify::Urgency {
+        match self {
+            Self::NoPreview => rune_notify::Urgency::Low,
+            _ => rune_notify::Urgency::Normal,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HacktivityFilter {
     All,
     Bounties,
@@ -257,6 +369,7 @@ pub enum Sheet {
     TokenHelp,
     DisconnectConfirm,
     NotificationHelp,
+    TestNotifications,
     AttachmentWarning(String),
     About,
 }
@@ -1632,9 +1745,16 @@ impl State {
         }
     }
 
+    fn notification_avatar() -> rune_notify::NotificationImage {
+        rune_notify::NotificationImage::png(
+            include_bytes!("../res/drawable-nodpi/notification_mark.png").to_vec(),
+        )
+    }
+
     pub fn post_local_notification(&self, n: &Notification) {
         let mut notif = rune_notify::Notification::new(format!("researcher-{}", n.id), n.title())
             .body(n.body())
+            .avatar(Self::notification_avatar())
             .info("route", n.route())
             .group("researcher-notifications");
         if n.content_tier.eq_ignore_ascii_case("full") {
@@ -1646,6 +1766,18 @@ impl State {
     }
 
     pub fn post_test_notification(&mut self) {
+        self.post_test_notifications(&[TestNotificationKind::Comment]);
+    }
+
+    pub fn post_test_notification_kind(&mut self, kind: TestNotificationKind) {
+        self.post_test_notifications(&[kind]);
+    }
+
+    pub fn post_all_test_notifications(&mut self) {
+        self.post_test_notifications(&TestNotificationKind::ALL);
+    }
+
+    fn post_test_notifications(&mut self, kinds: &[TestNotificationKind]) {
         if !self.settings.notifications_enabled {
             self.settings.notifications_enabled = true;
             self.persist_settings();
@@ -1655,13 +1787,30 @@ impl State {
             self.toast("Allow notifications, then tap again", ToastKind::Info);
             return;
         }
-        let notif = rune_notify::Notification::new("researcher-test", "HackerOne")
-            .body("Test notification — new activity alerts are working.")
-            .info("route", "notifications")
+        let _ = rune_notify::remove(&["researcher-test"]);
+        let mut posted = 0usize;
+        for kind in kinds {
+            let notif = rune_notify::Notification::new(
+                format!("researcher-test-{}", kind.id()),
+                kind.title(),
+            )
+            .body(kind.body())
+            .avatar(Self::notification_avatar())
+            .info("route", kind.route())
             .group("researcher-notifications")
-            .urgency(rune_notify::Urgency::Normal);
-        if rune_notify::post(&notif) {
-            self.toast("Test notification sent", ToastKind::Success);
+            .urgency(kind.urgency());
+            if rune_notify::post(&notif) {
+                posted += 1;
+            }
+        }
+        if posted == kinds.len() {
+            if kinds.len() == 1 {
+                self.toast(format!("Sent {} notification", kinds[0].label().to_lowercase()), ToastKind::Success);
+            } else {
+                self.toast(format!("Sent {posted} test notifications"), ToastKind::Success);
+            }
+        } else if posted > 0 {
+            self.toast(format!("Sent {posted} of {} test notifications", kinds.len()), ToastKind::Info);
         } else {
             self.toast("Could not post notification", ToastKind::Error);
         }

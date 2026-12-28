@@ -1,8 +1,12 @@
 use rune::{El, Haptic, HapticOutcome, ScrollSpec, Tx, col, el, row, text};
 
-use crate::state::{HacktivitySort, InboxSort, ProgramSort, ProgramTab, Sheet, State, ToastKind};
+use crate::state::{
+    HacktivitySort, InboxSort, ProgramSort, ProgramTab, Sheet, State, TestNotificationKind, ToastKind,
+};
 use crate::theme::*;
-use crate::ui::{ButtonKind, Insets, action_row, button, link_button, section_label, sheet_transition};
+use crate::ui::{
+    ButtonKind, Insets, action_row, button, link_button, section_label, setting_row, sheet_transition,
+};
 
 const RUNE_LICENSE: &str = include_str!("../../assets/licenses/RUNE-LICENSE.txt");
 const LUCIDE_LICENSE: &str = include_str!("../../assets/icons/LICENSE-LUCIDE.txt");
@@ -335,6 +339,36 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                     })
                     .w_full(),
                 );
+            (title, body)
+        }
+        Sheet::TestNotifications => {
+            let title = "Test burner".to_string();
+            let mut body = col()
+                .w_full()
+                .gap(S2)
+                .child(
+                    button(ui, "Send all", ButtonKind::Primary, |s, tx| {
+                        s.post_all_test_notifications();
+                        tx.haptic(Haptic::Selection);
+                    })
+                    .w_full(),
+                )
+                .child(paragraph(
+                    ui,
+                    "Posts local notifications with realistic program content and the H1 mark. Tap a type to preview it.",
+                ));
+            for kind in TestNotificationKind::ALL {
+                body = body.child(setting_row(
+                    ui,
+                    kind.label(),
+                    Some(kind.description()),
+                    text("Send").font(ui.ty.caption_medium()).color(ui.accent_text()),
+                    move |s, tx| {
+                        s.post_test_notification_kind(kind);
+                        tx.haptic(Haptic::Selection);
+                    },
+                ));
+            }
             (title, body)
         }
         Sheet::AttachmentWarning(url) => {
