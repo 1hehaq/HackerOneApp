@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.3.1 — 2026-12-28
+
+First public release.
+
+### Changed
+
+- Removed the test notification action, the Test burner panel, and the in-app open-source licenses screen.
+- Simplified **About** to version/update controls, a credit to [@1hehaq](https://github.com/1hehaq), a GitHub link, and a short independence/privacy note.
+- Added the Dither Void launch video to the website and README.
+- Updated the website, screenshots, and release metadata for 1.3.1.
+
+### Fixed
+
+- Reports now load past the first 50 items by requesting explicit page numbers and de-duplicating results, instead of stopping when the API omits `links.next`.
+
+### Notes
+
+- Release APKs are debug-signed. Verify checksums with `SHA256SUMS.txt`.
+- Independent and unofficial; not affiliated with or endorsed by HackerOne.
+
 ## 0.3.1 — 2026-12-28
 
 ### Fixed
@@ -24,8 +44,6 @@
 ### Changed
 
 - Notifications now use the white H1 mark as both the status-bar small icon and the notification large icon, for Rune notifications and Android background checks, instead of the full dither launcher icon.
-- Test notification now previews a realistic program response: **Acme Security** — “New comment on your report: We're reviewing this now.”
-- Added a **Test burner** panel in Settings to trigger every notification type: comment, bounty awarded, report triaged, report resolved, mention, invitation, payout, program update, new report, and no-preview content tier.
 - Notification type labels now recognize payout and mention notifications.
 
 ## 0.2.0 — 2026-12-28

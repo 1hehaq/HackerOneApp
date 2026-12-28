@@ -509,6 +509,21 @@ h2 {
   margin-bottom: 12px;
 }
 
+/* Launch video */
+
+.launch-card {
+  padding: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+.launch-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #000;
+}
+
 /* Buttons */
 
 .btn {

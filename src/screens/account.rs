@@ -714,28 +714,6 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(divider(ui))
         .child(setting_row(
             ui,
-            "Send test notification",
-            None,
-            text("Send").font(ui.ty.caption_medium()).color(ui.accent_text()),
-            |s, tx| {
-                s.post_test_notification();
-                tx.haptic(Haptic::Selection);
-            },
-        ))
-        .child(divider(ui))
-        .child(setting_row(
-            ui,
-            "Test burner",
-            Some("Trigger every notification type"),
-            text("Open").font(ui.ty.caption_medium()).color(ui.accent_text()),
-            |s, tx| {
-                s.sheet = Some(Sheet::TestNotifications);
-                tx.haptic(Haptic::Selection);
-            },
-        ))
-        .child(divider(ui))
-        .child(setting_row(
-            ui,
             "Permission",
             None,
             permission_trailing,
@@ -869,11 +847,6 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
             tx.haptic(Haptic::Selection);
         }))
         .child(divider(ui))
-        .child(action_row(ui, "Open source licenses", ui.text2(), None, |s, tx| {
-            s.sheet = Some(Sheet::About);
-            tx.haptic(Haptic::Selection);
-        }))
-        .child(divider(ui))
         .children(update_rows(ui, s));
     content = content.child(card(ui, about));
 
@@ -933,74 +906,42 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
         col()
             .w_full()
             .gap(S2)
-            .child(text("Independent and unofficial").font(ui.ty.card_title()).color(ui.p.text))
+            .child(section_label(ui, "Credit"))
+            .child(text("Built by @1hehaq").font(ui.ty.card_title()).color(ui.p.text))
             .child(
-                text("Not affiliated with, endorsed by, or sponsored by HackerOne. HackerOne is a trademark of its owner. You use your own API token and are responsible for complying with HackerOne's terms and each program's policy.")
+                text("Independent, unofficial client. Source and releases on GitHub.")
                     .font(ui.ty.caption())
                     .color(ui.text2())
                     .wrap(),
+            )
+            .child(
+                button(ui, "Open GitHub", ButtonKind::Secondary, |s, tx| {
+                    s.open_external(tx, "https://github.com/1hehaq/HackerOneApp");
+                    tx.haptic(Haptic::Selection);
+                })
+                .w_full(),
             ),
     ));
 
-    let mut privacy = col()
-        .w_full()
-        .gap(S2)
-        .child(section_label(ui, "Privacy"));
-    for line in [
-        "Token stored in the OS credential store",
-        "Local cache encrypted at rest",
-        "No backend, analytics, or telemetry",
-        "No third-party AI processing",
-        "HackerOne requests go directly to api.hackerone.com",
-        "Update checks fetch a public manifest from hackerone-app.vercel.app",
-    ] {
-        privacy = privacy.child(
-            text(line)
-                .font(ui.ty.caption())
-                .color(ui.text2())
-                .wrap(),
-        );
-    }
-    content = content.child(card(ui, privacy));
-
-    let built = col()
-        .w_full()
-        .gap(S2)
-        .child(section_label(ui, "Built with"))
-        .child(info_row(ui, "Framework", "Rune"))
-        .child(info_row(ui, "Icons", "Lucide (ISC)"))
-        .child(info_row(ui, "Display type", "Unbounded (SIL OFL)"))
-        .child(info_row(ui, "Body type", "Onest (SIL OFL)"))
-        .child(info_row(ui, "Mono type", "Martian Mono (SIL OFL)"))
-        .child(
-            button(ui, "Open source licenses", ButtonKind::Secondary, |s, tx| {
-                s.sheet = Some(Sheet::About);
-                tx.haptic(Haptic::Selection);
-            }),
-        );
-    content = content.child(card(ui, built));
-
-    let mut limits = col()
-        .w_full()
-        .gap(S2)
-        .child(section_label(ui, "Limits"));
-    for line in [
-        "Read-only: no submissions, comments, or state changes",
-        "Local notifications only; no remote push",
-        "Android background checks run about every 15 min",
-        "Desktop polls only while the app is open",
-        "Attachments open in your browser",
-        "App lock is Android-only in the pinned Rune revision",
-        "iOS builds require macOS and Xcode",
-    ] {
-        limits = limits.child(
-            text(line)
-                .font(ui.ty.caption())
-                .color(ui.text2())
-                .wrap(),
-        );
-    }
-    content = content.child(card(ui, limits));
+    content = content.child(card(
+        ui,
+        col()
+            .w_full()
+            .gap(S2)
+            .child(text("Independent and unofficial").font(ui.ty.card_title()).color(ui.p.text))
+            .child(
+                text("Not affiliated with, endorsed by, or sponsored by HackerOne. Use your own API token and follow HackerOne's terms and each program's policy.")
+                    .font(ui.ty.caption())
+                    .color(ui.text2())
+                    .wrap(),
+            )
+            .child(
+                text("Token in OS credential store · Cache encrypted · No backend or telemetry")
+                    .font(ui.ty.caption())
+                    .color(ui.text3())
+                    .wrap(),
+            ),
+    ));
 
     let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {

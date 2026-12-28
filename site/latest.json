@@ -1,17 +1,17 @@
 {
-  "version": "0.3.0",
-  "version_code": 4,
+  "version": "0.3.1",
+  "version_code": 5,
   "published_at": "2026-12-28",
-  "release_url": "https://github.com/1hehaq/h1app/releases/tag/v0.3.0",
-  "notes": "## HackerOne 0.3.0\n\nDownload and update release.\n\n### Added\n\n- Download and update website at https://hackerone-app.vercel.app with Android arm64/x86_64 APKs, Linux binary, checksums, install steps, screenshots, and release notes.\n- In-app update checker: reads `latest.json` on launch and from **Settings → About**, shows release notes when a newer version is available, and opens the matching download or GitHub release page.\n- Permissions page after connecting: allow notifications, enable app lock, and toggle screen-capture blocking before continuing.\n- Release pipeline (`scripts/release.sh`) for repeatable builds, APK signature and 16 KB alignment checks, checksummed GitHub releases, and `site/latest.json` updates.\n\n### Changed\n\n- Onboarding connect form now sits in the bottom section of the page, below the HackerOne wordmark.\n\n### Notes\n\n- Release APKs are debug-signed. Verify checksums with `SHA256SUMS.txt`.\n- Independent and unofficial; not affiliated with or endorsed by HackerOne.",
+  "release_url": "https://github.com/1hehaq/h1app/releases/tag/v0.3.1",
+  "notes": "## HackerOne 0.3.1\n\n### Fixed\n\n- Update prompt now renders release notes as Markdown instead of showing raw headings and bullets.\n\n### Notes\n\n- Release APKs are debug-signed. Verify checksums with `SHA256SUMS.txt`.\n- Independent and unofficial; not affiliated with or endorsed by HackerOne.",
   "downloads": {
-    "android_arm64": "https://github.com/1hehaq/h1app/releases/download/v0.3.0/h1-mobile-0.3.0-arm64-v8a.apk",
-    "android_x86_64": "https://github.com/1hehaq/h1app/releases/download/v0.3.0/h1-mobile-0.3.0-x86_64.apk",
-    "linux_x86_64": "https://github.com/1hehaq/h1app/releases/download/v0.3.0/h1-mobile-0.3.0-linux-x86_64"
+    "android_arm64": "https://github.com/1hehaq/h1app/releases/download/v0.3.1/h1-mobile-0.3.1-arm64-v8a.apk",
+    "android_x86_64": "https://github.com/1hehaq/h1app/releases/download/v0.3.1/h1-mobile-0.3.1-x86_64.apk",
+    "linux_x86_64": "https://github.com/1hehaq/h1app/releases/download/v0.3.1/h1-mobile-0.3.1-linux-x86_64"
   },
   "sha256": {
-    "android_arm64": "0ca7444a18a95caf8d16dd04eea73dc4969cfb6c970c193e6af450e56544348b",
-    "android_x86_64": "7d7a7951b8512381086745d8d048b21c222838fa6fb37c20214eae1c2be541f7",
-    "linux_x86_64": "545859794d7b9901f1758b0e446e57c1ee47ff61ec0ec0e3eb67303fc4fa5a1f"
+    "android_arm64": "ef81755bbd69b465b948c26f73351473e383125ca8fb18f05aba336241520f2f",
+    "android_x86_64": "66eed60cf9c99bf5e33a00ec84efa2645287e9ceb3f8fc03158c4f3ccad5cb15",
+    "linux_x86_64": "07d464964bfc0bb889ae4a8320c7c5399d25c8d8aa2feca2202bcf030bcce864"
   }
 }

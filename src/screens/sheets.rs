@@ -1,20 +1,10 @@
 use rune::{El, Haptic, HapticOutcome, ScrollSpec, Tx, col, el, row, text};
 
-use crate::state::{
-    HacktivitySort, InboxSort, ProgramSort, ProgramTab, Sheet, State, TestNotificationKind, ToastKind,
-};
+use crate::state::{HacktivitySort, InboxSort, ProgramSort, ProgramTab, Sheet, State, ToastKind};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, action_row, button, link_button, markdown_blocks, section_label,
-    setting_row, sheet_transition,
+    ButtonKind, Insets, action_row, button, link_button, markdown_blocks, sheet_transition,
 };
-
-const RUNE_LICENSE: &str = include_str!("../../assets/licenses/RUNE-LICENSE.txt");
-const LUCIDE_LICENSE: &str = include_str!("../../assets/icons/LICENSE-LUCIDE.txt");
-const HIGHLIGHTS_LICENSE: &str = include_str!("../../assets/licenses/HIGHLIGHTS-LICENSE.txt");
-const OFL_UNBOUNDED: &str = include_str!("../../assets/fonts/OFL-Unbounded.txt");
-const OFL_ONEST: &str = include_str!("../../assets/fonts/OFL-Onest.txt");
-const OFL_MARTIAN: &str = include_str!("../../assets/fonts/OFL-MartianMono.txt");
 
 fn option_row(
     ui: &Ui,
@@ -342,36 +332,6 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                 );
             (title, body)
         }
-        Sheet::TestNotifications => {
-            let title = "Test burner".to_string();
-            let mut body = col()
-                .w_full()
-                .gap(S2)
-                .child(
-                    button(ui, "Send all", ButtonKind::Primary, |s, tx| {
-                        s.post_all_test_notifications();
-                        tx.haptic(Haptic::Selection);
-                    })
-                    .w_full(),
-                )
-                .child(paragraph(
-                    ui,
-                    "Posts local notifications with realistic program content and the H1 mark. Tap a type to preview it.",
-                ));
-            for kind in TestNotificationKind::ALL {
-                body = body.child(setting_row(
-                    ui,
-                    kind.label(),
-                    Some(kind.description()),
-                    text("Send").font(ui.ty.caption_medium()).color(ui.accent_text()),
-                    move |s, tx| {
-                        s.post_test_notification_kind(kind);
-                        tx.haptic(Haptic::Selection);
-                    },
-                ));
-            }
-            (title, body)
-        }
         Sheet::AttachmentWarning(url) => {
             let title = "Open attachment?".to_string();
             let url_open = url.clone();
@@ -482,39 +442,6 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                         .w_full(),
                     )
             };
-            (title, body)
-        }
-        Sheet::About => {
-            let title = "Licenses".to_string();
-            let license_block = |label: &str, text_body: &str| {
-                col()
-                    .w_full()
-                    .gap(S2)
-                    .child(section_label(ui, label))
-                    .child(
-                        text(text_body.to_string())
-                            .font(ui.ty.mono_small())
-                            .color(ui.text2())
-                            .wrap()
-                            .selectable(true),
-                    )
-            };
-            let body = col()
-                .w_full()
-                .gap(S4)
-                .child(license_block("Rune Framework · MIT", RUNE_LICENSE))
-                .child(license_block("Rune Highlights · MIT AND Apache-2.0", HIGHLIGHTS_LICENSE))
-                .child(license_block("Lucide icons · ISC", LUCIDE_LICENSE))
-                .child(license_block("Unbounded · SIL OFL 1.1", OFL_UNBOUNDED))
-                .child(license_block("Onest · SIL OFL 1.1", OFL_ONEST))
-                .child(license_block("Martian Mono · SIL OFL 1.1", OFL_MARTIAN))
-                .child(
-                    button(ui, "Close", ButtonKind::Secondary, |s, tx| {
-                        s.sheet = None;
-                        tx.haptic(Haptic::Selection);
-                    })
-                    .w_full(),
-                );
             (title, body)
         }
     };

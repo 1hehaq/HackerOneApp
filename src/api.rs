@@ -1,5 +1,6 @@
 //! HackerOne Hacker API client: Basic auth, JSON:API normalization, pagination, and error mapping.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -8,7 +9,11 @@ use url::Url;
 use crate::models::*;
 
 pub const API_BASE: &str = "https://api.hackerone.com";
-const USER_AGENT: &str = "HackerOne/0.1 (independent unofficial client)";
+const USER_AGENT: &str = concat!(
+    "HackerOne/",
+    env!("CARGO_PKG_VERSION"),
+    " (independent unofficial client)"
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -86,6 +91,23 @@ impl std::fmt::Display for ApiError {
 }
 
 impl std::error::Error for ApiError {}
+
+fn merge_page_items(out: &mut Vec<Value>, seen: &mut HashSet<String>, arr: &[Value]) -> usize {
+    let mut new_items = 0usize;
+    for item in arr {
+        let id = item
+            .get("id")
+            .and_then(|v| v.as_str().map(str::to_string).or_else(|| Some(v.to_string())));
+        if let Some(id) = id {
+            if !seen.insert(id) {
+                continue;
+            }
+        }
+        out.push(item.clone());
+        new_items += 1;
+    }
+    new_items
+}
 
 #[derive(Clone)]
 pub struct ApiClient {
@@ -248,6 +270,44 @@ impl ApiClient {
         Ok((out, truncated))
     }
 
+    fn get_all_paged(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        page_size: usize,
+        max_pages: usize,
+    ) -> Result<(Vec<Value>, bool), ApiError> {
+        let mut out = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut truncated = false;
+        for page in 1..=max_pages {
+            let page_number = page.to_string();
+            let size = page_size.to_string();
+            let mut params: Vec<(&str, &str)> = query.to_vec();
+            params.push(("page[number]", &page_number));
+            params.push(("page[size]", &size));
+            let url = self.url(path, &params);
+            if !self.is_allowed_url(&url) {
+                return Err(ApiError::new(ErrorKind::Config, "Refusing to request an unexpected host"));
+            }
+            let value = self.get_value(&url, &[])?;
+            let Some(arr) = value.get("data").and_then(|d| d.as_array()) else {
+                break;
+            };
+            if arr.is_empty() {
+                break;
+            }
+            let new_items = merge_page_items(&mut out, &mut seen, arr);
+            if new_items == 0 {
+                break;
+            }
+            if page == max_pages {
+                truncated = true;
+            }
+        }
+        Ok((out, truncated))
+    }
+
     pub fn validate(&self) -> Result<Profile, ApiError> {
         let v = self.get_value("/v1/hackers/me", &[])?;
         Ok(parse_profile(&v))
@@ -258,10 +318,11 @@ impl ApiClient {
     }
 
     pub fn fetch_reports(&self) -> Result<(Vec<ReportSummary>, bool), ApiError> {
-        let (items, truncated) = self.get_all(
+        let (items, truncated) = self.get_all_paged(
             "/v1/hackers/me/reports",
-            &[("page[size]", "100"), ("sort", "-last_public_activity_at")],
-            10,
+            &[("sort", "-last_public_activity_at")],
+            100,
+            50,
         )?;
         Ok((items.iter().map(parse_report_summary).collect(), truncated))
     }
@@ -561,6 +622,17 @@ mod tests {
         assert_eq!(extract_error_detail(message).as_deref(), Some("Plain message"));
         assert!(extract_error_detail("not json").is_none());
         assert!(extract_error_detail("{}").is_none());
+    }
+
+    #[test]
+    fn pagination_dedupes_repeated_ids() {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let page1 = vec![serde_json::json!({"id": "1"}), serde_json::json!({"id": "2"})];
+        let page2 = vec![serde_json::json!({"id": "2"}), serde_json::json!({"id": "3"})];
+        assert_eq!(merge_page_items(&mut out, &mut seen, &page1), 2);
+        assert_eq!(merge_page_items(&mut out, &mut seen, &page2), 1);
+        assert_eq!(out.len(), 3);
     }
 
     #[test]

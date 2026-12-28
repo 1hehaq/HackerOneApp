@@ -4,6 +4,12 @@ A fast, focused, independent HackerOne client for Android and desktop, built wit
 
 This app is **unofficial and not affiliated with, endorsed by, or sponsored by HackerOne**. It uses your own HackerOne API token and talks directly to `api.hackerone.com`; there is no developer backend.
 
+## Launch video
+
+[![Watch the Dither Void launch video](docs/launch-poster.png)](https://hackerone-app.vercel.app/#launch)
+
+[Watch the 18-second launch video on the website](https://hackerone-app.vercel.app/#launch) · [Download the MP4](docs/launch.mp4)
+
 ![HackerOne home screen](docs/screenshots/home-dark.png)
 
 ## What it does
@@ -11,7 +17,7 @@ This app is **unofficial and not affiliated with, endorsed by, or sponsored by H
 - **Inbox first** — needs-action, open, and resolved reports with search, sorting, severity, state, and bounty context.
 - **Report timelines** — summary, structured scope, weakness, bounties, duplicate links, activity, and attachments.
 - **Program intelligence** — overview, structured scope and exclusions, bounty table, policy versions, updates, weaknesses, and custom fields.
-- **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications with the white H1 mark. On Android, a background JobScheduler check runs about every 15 minutes and can notify while the app is closed. Settings includes a **Test burner** panel to trigger every notification type.
+- **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications with the white H1 mark. On Android, a background JobScheduler check runs about every 15 minutes and can notify while the app is closed.
 - **Hacktivity** — in-app disclosed-report feed with filters, search, and sorting; opens disclosures inside the app instead of the browser.
 - **Account** — profile stats, earnings, payouts, invitations, hacktivity, and report intents.
 - **Onboarding** — Get started, connect with your HackerOne username and API token, then review permissions for notifications, app lock, and screen-capture blocking before entering the app.
@@ -28,15 +34,16 @@ This app is **unofficial and not affiliated with, endorsed by, or sponsored by H
 | --- | --- |
 | ![Home dark](docs/screenshots/home-dark.png) | ![Home light](docs/screenshots/home-light.png) |
 | ![Inbox](docs/screenshots/inbox-dark.png) | ![Report](docs/screenshots/report-dark.png) |
-| ![Program](docs/screenshots/program-dark.png) | ![Settings](docs/screenshots/settings-dark.png) |
+| ![Program](docs/screenshots/program-dark.png) | ![About](docs/screenshots/about-dark.png) |
 | ![Hacktivity](docs/screenshots/hacktivity-dark.png) | ![Notifications](docs/screenshots/notifications-dark.png) |
 | ![Profile](docs/screenshots/profile-dark.png) | ![Programs](docs/screenshots/programs-dark.png) |
+| ![Settings](docs/screenshots/settings-dark.png) | |
 
 ## Status and scope
 
 This app is a **read-first companion**. It does not submit reports, post comments, or change report state. Report intents and invitations are shown read-only; continue those actions on HackerOne.
 
-Notifications are **local only**. HackerOne does not provide remote push for personal API tokens. On Android, the app schedules a background check about every 15 minutes with JobScheduler and can post local notifications while the app is closed; on desktop it polls while the app is open. Background checks are best-effort and depend on Android battery and network scheduling. The **Test burner** panel in Settings posts every notification type with realistic program content so you can preview delivery and routing.
+Notifications are **local only**. HackerOne does not provide remote push for personal API tokens. On Android, the app schedules a background check about every 15 minutes with JobScheduler and can post local notifications while the app is closed; on desktop it polls while the app is open. Background checks are best-effort and depend on Android battery and network scheduling.
 
 Attachments open in your browser. The app does not embed a browser.
 
@@ -166,7 +173,7 @@ The app checks the website's [`latest.json`](https://hackerone-app.vercel.app/la
 Maintainers publish a release from a clean checkout after bumping the version in `Cargo.toml`, `Cargo.lock`, and `AndroidManifest.xml`:
 
 ```sh
-scripts/release.sh 0.3.0 [path/to/notes.md]
+scripts/release.sh 1.3.1 [path/to/notes.md]
 ```
 
 The script verifies the clean tree and matching versions, builds the `arm64-v8a` and `x86_64` Android release APKs plus the Linux desktop binary, verifies APK signatures with `apksigner`, `zipalign -c -P 16 4`, and ELF `LOAD` alignment of `2**14`, stages versioned assets with `SHA256SUMS.txt`, creates or updates the GitHub release `v<version>` using the notes file, and updates `site/latest.json` when present. Release signing uses Rune's `RUNE_ANDROID_KEYSTORE` / `RUNE_ANDROID_*` environment variables; the script never stores secrets. It never deploys the website automatically: review and commit `site/latest.json`, then run the printed Vercel command. Use `scripts/release.sh --dry-run <version>` to validate inputs and print the plan without building, uploading, or modifying files.
@@ -201,7 +208,7 @@ Links received before connecting or while the app is locked are held and applied
 - Accepts JSON:API responses and normalizes them into domain models in `src/models.rs`.
 - Handles `400`, `401`, `403`, `404`, `406`, `408`, `409`, `422`, `429` (with `Retry-After`), `5xx`, network, and decode errors with actionable messages.
 - Retries once on `409`, `500`, `502`, `503`, and `504`; overall request timeout is 30 seconds.
-- Paginates list endpoints and caps pages to keep mobile requests bounded.
+- Paginates list endpoints and caps pages to keep mobile requests bounded. Reports use explicit `page[number]` requests with ID de-duplication so accounts with more than 50 reports load past the first page even when the API omits `links.next`.
 - Polls every 15–300 seconds (default 30) while the app is open; configurable in Settings.
 - On Android, a persisted JobScheduler job checks notifications about every 15 minutes while the app is closed; it reads the token from the OS credential store and posts local notifications for new unread items.
 - Notification content follows HackerOne's content tier (`full`, `minimal`, `none`).
@@ -232,6 +239,8 @@ assets/
 android/          Android host sources (H1App, BackgroundSyncJob)
 res/              Android adaptive launcher icon
 docs/logo.png     Dither Void H1 mark logo
+docs/launch.mp4   Dither Void launch video
+docs/launch-poster.png  Launch video poster
 docs/screenshots/ README screenshots
 ```
 
@@ -274,7 +283,7 @@ Bundled third-party assets and notices:
 - **Lucide icons** — ISC, Copyright (c) 2026 Lucide Icons and Contributors (`assets/icons/LICENSE-LUCIDE.txt`)
 - **Unbounded, Onest, Martian Mono** — SIL Open Font License 1.1 (`assets/fonts/OFL-*.txt`)
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the full notices. The license texts are also embedded in the app's **Open source licenses** sheet.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the full notices. The license texts are kept in the repository under `assets/`.
 
 ## Disclaimer
 
