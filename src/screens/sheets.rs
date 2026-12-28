@@ -400,6 +400,95 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                 );
             (title, body)
         }
+        Sheet::UpdateAvailable => {
+            let current = crate::update::current_version();
+            let info = s.available_update().cloned();
+            let title = match &info {
+                Some(info) => format!("Update available · v{}", info.version),
+                None => "Update available".to_string(),
+            };
+            let body = if let Some(info) = info {
+                let version = info.version.clone();
+                let notes = info.notes.clone();
+                let published = info.published_at.clone();
+                let mut content = col()
+                    .w_full()
+                    .gap(S3)
+                    .child(
+                        text(format!("Version v{version} is available"))
+                            .font(ui.ty.card_title())
+                            .color(ui.p.text)
+                            .wrap(),
+                    )
+                    .child(
+                        text(format!("You're on v{current}"))
+                            .font(ui.ty.caption())
+                            .color(ui.text2()),
+                    );
+                if let Some(date) = published {
+                    content = content.child(
+                        text(format!("Published {date}"))
+                            .font(ui.ty.caption())
+                            .color(ui.text3()),
+                    );
+                }
+                if notes.trim().is_empty() {
+                    content = content.child(paragraph(ui, "See the release page for details."));
+                } else {
+                    content = content.child(
+                        col()
+                            .w_full()
+                            .padding(S3)
+                            .radius(R_MD)
+                            .fill(ui.p.surface2)
+                            .child(
+                                text(notes)
+                                    .font(ui.ty.body_small())
+                                    .color(ui.text2())
+                                    .wrap()
+                                    .selectable(true),
+                            ),
+                    );
+                }
+                content.child(
+                    row()
+                        .w_full()
+                        .gap(S2)
+                        .child(
+                            button(ui, "Later", ButtonKind::Secondary, |s, tx| {
+                                s.sheet = None;
+                                s.update_prompted = true;
+                                tx.haptic(Haptic::Selection);
+                            })
+                            .grow(1.0),
+                        )
+                        .child(
+                            button(ui, "Update", ButtonKind::Primary, |s, tx| {
+                                if let Some(url) = s.update_target_url() {
+                                    s.open_external(tx, &url);
+                                }
+                                s.sheet = None;
+                                s.update_prompted = true;
+                                tx.haptic(Haptic::Selection);
+                            })
+                            .grow(1.0),
+                        ),
+                )
+            } else {
+                col()
+                    .w_full()
+                    .gap(S3)
+                    .child(paragraph(ui, "You're on the latest version."))
+                    .child(
+                        button(ui, "Close", ButtonKind::Primary, |s, tx| {
+                            s.sheet = None;
+                            tx.haptic(Haptic::Selection);
+                        })
+                        .w_full(),
+                    )
+            };
+            (title, body)
+        }
         Sheet::About => {
             let title = "Licenses".to_string();
             let license_block = |label: &str, text_body: &str| {

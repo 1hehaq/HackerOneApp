@@ -7,8 +7,10 @@ use crate::theme::*;
 use crate::ui::{
     ButtonKind, Insets, action_row, button, card, chip_tab, divider, empty_state, info_row,
     list_card, row_item, scroll_body, section_header, section_label, setting_row,
-    setting_row_switch, settings_button, stat_tile, status_pill, tab_bar, tag_pill, top_bar,
+    setting_row_switch, settings_button, spinner, stat_tile, status_pill, tab_bar, tag_pill,
+    top_bar,
 };
+use crate::update::{current_version, UpdateStatus};
 
 use super::common::{program_logo, status_banners, user_avatar};
 
@@ -542,6 +544,62 @@ fn poll_chip(ui: &Ui, label: &str, secs: u64, current: u64) -> El {
     })
 }
 
+fn update_status_subtitle(s: &State) -> String {
+    let current = current_version();
+    match &s.update_status {
+        UpdateStatus::Idle => format!("Current v{current}"),
+        UpdateStatus::Checking => format!("Checking… · Current v{current}"),
+        UpdateStatus::UpToDate => format!("Up to date · v{current}"),
+        UpdateStatus::Available(_) => format!("Current v{current} · Tap to check again"),
+        UpdateStatus::Failed(e) => {
+            format!("Couldn't check — {} · Current v{current}", e.user_message())
+        }
+    }
+}
+
+fn update_check_trailing(ui: &Ui, s: &State) -> El {
+    if matches!(s.update_status, UpdateStatus::Checking) {
+        spinner(ui, 16.0, ui.accent_text())
+    } else {
+        text("Check")
+            .font(ui.ty.caption_medium())
+            .color(ui.accent_text())
+    }
+}
+
+fn update_rows(ui: &Ui, s: &State) -> Vec<El> {
+    let mut rows = Vec::new();
+    if let Some(info) = s.available_update() {
+        let title = format!("Update available · v{}", info.version);
+        let subtitle = format!("You have v{}", current_version());
+        rows.push(setting_row(
+            ui,
+            &title,
+            Some(&subtitle),
+            text("View")
+                .font(ui.ty.caption_medium())
+                .color(ui.accent_text()),
+            |s, tx| {
+                s.open_update_sheet();
+                tx.haptic(Haptic::Selection);
+            },
+        ));
+        rows.push(divider(ui));
+    }
+    let subtitle = update_status_subtitle(s);
+    rows.push(setting_row(
+        ui,
+        "Check for updates",
+        Some(&subtitle),
+        update_check_trailing(ui, s),
+        |s, tx| {
+            s.check_updates_manual();
+            tx.haptic(Haptic::Selection);
+        },
+    ));
+    rows
+}
+
 pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
     let top = top_bar(ui, insets, "Settings", true, None);
 
@@ -814,11 +872,13 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(action_row(ui, "Open source licenses", ui.text2(), None, |s, tx| {
             s.sheet = Some(Sheet::About);
             tx.haptic(Haptic::Selection);
-        }));
+        }))
+        .child(divider(ui))
+        .children(update_rows(ui, s));
     content = content.child(card(ui, about));
 
     content = content.child(
-        text("HackerOne 0.2.1")
+        text(format!("HackerOne {}", current_version()))
             .font(ui.ty.caption())
             .color(ui.text3())
             .w_full()
@@ -855,11 +915,18 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
                 )
                 .child(text("HackerOne").font(ui.ty.title()).color(ui.p.text))
                 .child(
-                    text("Version 0.2.1")
+                    text(format!("Version {}", current_version()))
                         .font(ui.ty.mono_small())
                         .color(ui.text3()),
                 ),
         );
+
+    let updates = col()
+        .w_full()
+        .gap(S2)
+        .child(section_label(ui, "Updates"))
+        .children(update_rows(ui, s));
+    content = content.child(card(ui, updates));
 
     content = content.child(card(
         ui,
@@ -884,7 +951,8 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
         "Local cache encrypted at rest",
         "No backend, analytics, or telemetry",
         "No third-party AI processing",
-        "Requests go directly to api.hackerone.com",
+        "HackerOne requests go directly to api.hackerone.com",
+        "Update checks fetch a public manifest from hackerone-app.vercel.app",
     ] {
         privacy = privacy.child(
             text(line)
