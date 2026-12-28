@@ -14,6 +14,7 @@ This app is **unofficial and not affiliated with, endorsed by, or sponsored by H
 - **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications with the white H1 mark. On Android, a background JobScheduler check runs about every 15 minutes and can notify while the app is closed. Settings includes a **Test burner** panel to trigger every notification type.
 - **Hacktivity** — in-app disclosed-report feed with filters, search, and sorting; opens disclosures inside the app instead of the browser.
 - **Account** — profile stats, earnings, payouts, invitations, hacktivity, and report intents.
+- **Onboarding** — Get started, connect with your HackerOne username and API token, then review permissions for notifications, app lock, and screen-capture blocking before entering the app.
 - **Privacy** — API token in the OS credential store, fail-closed encrypted local cache, app-switcher privacy cover, optional device lock, and Android screen-capture blocking.
 - **Dither Void design system** — black void, native WGSL halftone dither, 8px geometry everywhere, minimal brief copy, Unbounded/Onest/Martian Mono with an App/System font setting, dark default plus light and system themes, stronger borders and shadows, native pull-to-refresh, and Lucide icons only where functional.
 

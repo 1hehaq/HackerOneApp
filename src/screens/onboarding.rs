@@ -1,11 +1,11 @@
 use rune::{Color, El, Haptic, ScrollSpec, col, el, icon, row, text};
 
 use crate::icons;
-use crate::state::{OnboardingStep, Sheet, State};
+use crate::state::{OnboardingStep, PermissionState, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, button, card, link_button, loading_state, section_label, token_field,
-    username_field_with,
+    ButtonKind, Insets, button, card, divider, link_button, loading_state, section_label,
+    setting_row, setting_row_switch, status_pill, token_field, username_field_with,
 };
 
 fn welcome(ui: &Ui, insets: Insets) -> El {
@@ -59,6 +59,156 @@ fn welcome(ui: &Ui, insets: Insets) -> El {
         .child(primary)
 }
 
+fn bottom_form_shell(insets: Insets, brand: El, form: El) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .pt(insets.top + S4)
+        .pb(insets.bottom + S4)
+        .pr(insets.right + S5)
+        .pl(insets.left + S5)
+        .gap(S4)
+        .child(
+            el()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(Color::srgba(0x00000099))
+                .a11y_hidden(),
+        )
+        .child(brand)
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .justify_end()
+                .child(
+                    col()
+                        .w_full()
+                        .pt(S2)
+                        .pb(S6)
+                        .child(form),
+                ),
+        )
+}
+
+fn permissions(s: &State, ui: &Ui, insets: Insets) -> El {
+    let white = Color::WHITE;
+    let brand = row()
+        .w_full()
+        .h(28.0)
+        .items_center()
+        .child(icon(&icons::HACKERONE_WORDMARK, 132.0).color(white));
+
+    let permission_trailing = if s.notification_permission.allowed() {
+        status_pill(ui, "Allowed", ui.p.mint)
+    } else if s.notification_permission == PermissionState::Requesting {
+        status_pill(ui, "Requesting…", ui.p.warning)
+    } else if s.notification_permission == PermissionState::Denied {
+        status_pill(ui, "Blocked", ui.danger_text())
+    } else if s.notification_permission == PermissionState::Unavailable {
+        status_pill(ui, "Unavailable", ui.text3())
+    } else {
+        text("Allow")
+            .font(ui.ty.caption_medium())
+            .color(ui.accent_text())
+    };
+
+    let rows = col()
+        .w_full()
+        .gap(S2)
+        .child(setting_row(
+            ui,
+            "Notifications",
+            Some("Program replies, bounty awards, and report updates"),
+            permission_trailing,
+            |s, tx| {
+                if s.notification_permission == PermissionState::Denied {
+                    s.open_notification_settings();
+                } else if !s.notification_permission.allowed() {
+                    s.request_notification_permission();
+                }
+                tx.haptic(Haptic::Selection);
+            },
+        ))
+        .child(divider(ui))
+        .child(setting_row_switch(
+            ui,
+            "App lock",
+            Some("Require device unlock when opening"),
+            s.settings.lock_enabled,
+            |s, tx| {
+                s.set_lock_enabled(!s.settings.lock_enabled, tx);
+                tx.haptic(Haptic::Selection);
+            },
+        ))
+        .child(divider(ui))
+        .child(setting_row_switch(
+            ui,
+            "Block screen capture",
+            Some("Hide app content from screenshots and recents"),
+            s.settings.capture_block,
+            |s, tx| {
+                s.set_capture_block(!s.settings.capture_block);
+                tx.haptic(Haptic::Selection);
+            },
+        ));
+
+    let allowed = s.notification_permission.allowed();
+    let denied = s.notification_permission == PermissionState::Denied;
+    let primary_label = if allowed {
+        "Continue"
+    } else if denied {
+        "Open settings"
+    } else {
+        "Allow notifications"
+    };
+
+    let mut form = col()
+        .w_full()
+        .gap(S4)
+        .child(
+            text("Permissions")
+                .font(ui.ty.title())
+                .color(white)
+                .wrap(),
+        )
+        .child(
+            text("Choose what HackerOne can do on this device. You can change these later in Settings.")
+                .font(ui.ty.caption())
+                .color(ui.text2())
+                .wrap(),
+        )
+        .child(card(ui, rows))
+        .child(
+            button(ui, primary_label, ButtonKind::Primary, |s, tx| {
+                if s.notification_permission.allowed() {
+                    s.finish_permissions(tx);
+                } else if s.notification_permission == PermissionState::Denied {
+                    s.open_notification_settings();
+                } else {
+                    s.request_notification_permission();
+                }
+                tx.haptic(Haptic::Selection);
+            })
+            .w_full()
+            .h(52.0),
+        );
+    if !allowed {
+        form = form.child(
+            button(ui, "Not now", ButtonKind::Ghost, |s, tx| {
+                s.finish_permissions(tx);
+                tx.haptic(Haptic::Selection);
+            })
+            .w_full(),
+        );
+    }
+
+    bottom_form_shell(insets, brand, form)
+}
+
 pub fn onboarding(
     s: &State,
     ui: &Ui,
@@ -69,6 +219,9 @@ pub fn onboarding(
 ) -> El {
     if matches!(step, OnboardingStep::Welcome) {
         return welcome(ui, insets);
+    }
+    if matches!(step, OnboardingStep::Permissions) {
+        return permissions(s, ui, insets);
     }
 
     let white = Color::WHITE;
@@ -158,35 +311,5 @@ pub fn onboarding(
             .w_full(),
         );
 
-    col()
-        .w_full()
-        .h_full()
-        .pt(insets.top + S4)
-        .pb(insets.bottom + S4)
-        .pr(insets.right + S5)
-        .pl(insets.left + S5)
-        .gap(S4)
-        .child(
-            el()
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .fill(Color::srgba(0x00000099))
-                .a11y_hidden(),
-        )
-        .child(brand)
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(
-                    col()
-                        .w_full()
-                        .pt(S2)
-                        .pb(S6)
-                        .child(form),
-                ),
-        )
+    bottom_form_shell(insets, brand, form)
 }

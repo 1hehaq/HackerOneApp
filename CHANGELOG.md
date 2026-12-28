@@ -1,14 +1,17 @@
 # Changelog
 
-## Unreleased
-
-Planned for the next release; not yet published.
+## 0.3.0 — 2026-12-28
 
 ### Added
 
 - Download website at [hackerone-app.vercel.app](https://hackerone-app.vercel.app) for release downloads, checksums, and release notes.
 - In-app update checker that reads `latest.json` from the website on launch and from **Settings → About**, shows the release notes when a newer version is available, and opens the matching download or GitHub release page.
 - Release pipeline (`scripts/release.sh`) for repeatable Android and Linux builds, APK signature and 16 KB alignment checks, checksummed GitHub releases, and `site/latest.json` updates.
+- Permissions page after connecting: allow notifications, enable app lock, and toggle screen-capture blocking before continuing to the app.
+
+### Changed
+
+- Onboarding connect form now sits in the bottom section of the page, below the HackerOne wordmark.
 
 ## 0.2.1 — 2026-12-28
 

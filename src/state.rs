@@ -75,6 +75,7 @@ pub struct Toast {
 pub enum OnboardingStep {
     Welcome,
     Connect,
+    Permissions,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -769,8 +770,8 @@ impl State {
                         self.profile = Some(profile);
                         self.username = username;
                         self.connect_error = None;
-                        let changed = self.screen != Screen::Home;
-                        self.screen = Screen::Home;
+                        let changed = self.screen != Screen::Onboarding(OnboardingStep::Permissions);
+                        self.screen = Screen::Onboarding(OnboardingStep::Permissions);
                         self.tab = Tab::Home;
                         self.stack.clear();
                         self.sheet = None;
@@ -781,9 +782,6 @@ impl State {
                         let _ = cache_worker().send(CacheCommand::Clear(None));
                         self.start_sync();
                         self.toast("Connected to HackerOne", ToastKind::Success);
-                        if !self.settings.lock_enabled {
-                            self.apply_pending_route(tx);
-                        }
                     }
                     Err(e) => {
                         if self.token_input.is_empty() {
@@ -1436,6 +1434,18 @@ impl State {
         self.stack.clear();
         self.sheet = None;
         self.bump_nav();
+    }
+
+    pub fn finish_permissions(&mut self, tx: &mut Tx) {
+        let changed = self.screen != Screen::Home;
+        self.screen = Screen::Home;
+        self.tab = Tab::Home;
+        self.stack.clear();
+        self.sheet = None;
+        if changed {
+            self.bump_nav();
+        }
+        self.apply_pending_route(tx);
     }
 
     fn bump_nav(&mut self) {

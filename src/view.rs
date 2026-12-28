@@ -35,7 +35,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         match &s.screen {
             Screen::Onboarding(step) => screen_root(
                 &ui,
-                format!("onboarding-{}", if matches!(step, crate::state::OnboardingStep::Welcome) { "welcome" } else { "connect" }),
+                format!(
+                    "onboarding-{}",
+                    match step {
+                        crate::state::OnboardingStep::Welcome => "welcome",
+                        crate::state::OnboardingStep::Connect => "connect",
+                        crate::state::OnboardingStep::Permissions => "permissions",
+                    }
+                ),
                 screens::onboarding::onboarding(s, &ui, insets, *step, width, height),
             ),
             Screen::Connect => screen_root(&ui, "connect", screens::connect::connect(s, &ui, insets)),
