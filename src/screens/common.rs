@@ -343,6 +343,27 @@ pub fn status_banners(s: &State, ui: &Ui) -> Option<El> {
             })),
         ));
     }
+    if let Some(info) = s.available_update() {
+        if !s.update_banner_dismissed {
+            let message = format!(
+                "Update available · v{} · You have v{}",
+                info.version,
+                crate::update::current_version()
+            );
+            let action = row()
+                .gap(S2)
+                .center_y()
+                .child(link_button(ui, "Update", |s, tx| {
+                    s.open_update_sheet();
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(link_button(ui, "Dismiss", |s, tx| {
+                    s.dismiss_update_banner();
+                    tx.haptic(Haptic::Selection);
+                }));
+            items.push(banner(ui, &message, ui.p.accent, Some(action)));
+        }
+    }
     if s.syncing && s.last_sync.is_none() {
         items.push(banner_with(
             ui,

@@ -11,6 +11,7 @@ mod state;
 mod storage;
 mod theme;
 mod ui;
+mod update;
 mod view;
 
 fn main() {

@@ -16,6 +16,7 @@ use rune::{
 use crate::api::{ApiClient, ApiError, ErrorKind};
 use crate::models::*;
 use crate::storage;
+use crate::update::{self, UpdateError, UpdateInfo, UpdateStatus};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PermissionState {
@@ -372,6 +373,7 @@ pub enum Sheet {
     TestNotifications,
     AttachmentWarning(String),
     About,
+    UpdateAvailable,
 }
 
 pub enum AppEvent {
@@ -421,6 +423,10 @@ pub enum AppEvent {
     LogoLoaded {
         url: String,
         result: Result<Vec<u8>, String>,
+    },
+    UpdateChecked {
+        manual: bool,
+        result: Result<UpdateInfo, UpdateError>,
     },
 }
 
@@ -480,6 +486,9 @@ pub struct State {
     pub sheet: Option<Sheet>,
     pub toast: Option<Toast>,
     pub toast_until: u64,
+    pub update_status: UpdateStatus,
+    pub update_prompted: bool,
+    pub update_banner_dismissed: bool,
 
     pub privacy_cover: bool,
     pub locked: bool,
@@ -580,6 +589,9 @@ impl State {
             sheet: None,
             toast: None,
             toast_until: 0,
+            update_status: UpdateStatus::Idle,
+            update_prompted: false,
+            update_banner_dismissed: false,
             privacy_cover: false,
             locked: false,
             lock_error: None,
@@ -743,6 +755,7 @@ impl State {
                     }
                     self.apply_pending_route(tx);
                 }
+                self.start_update_check(false);
             }
             AppEvent::TokenValidated { generation, username, token, result } => {
                 if generation != self.connect_generation {
@@ -956,6 +969,51 @@ impl State {
                     }
                     Err(_) => {
                         self.logo_failed.insert(url);
+                    }
+                }
+            }
+            AppEvent::UpdateChecked { manual, result } => {
+                let current = update::current_version();
+                let previous_version = self.available_update().map(|info| info.version.clone());
+                match result {
+                    Ok(info) => {
+                        if info.is_newer_than(current) {
+                            let version = info.version.clone();
+                            if previous_version.as_deref() != Some(version.as_str()) {
+                                self.update_banner_dismissed = false;
+                            }
+                            self.update_status = UpdateStatus::Available(info);
+                            if manual {
+                                self.toast(format!("Update available · v{version}"), ToastKind::Info);
+                                if !self.show_update_sheet() {
+                                    if matches!(self.sheet, Some(Sheet::UpdateAvailable)) {
+                                        self.update_prompted = true;
+                                    } else if self.sheet.is_some() {
+                                        self.update_prompted = false;
+                                    }
+                                }
+                            } else {
+                                self.maybe_prompt_update();
+                            }
+                        } else {
+                            self.update_status = UpdateStatus::UpToDate;
+                            if manual {
+                                self.toast(
+                                    format!("You're on the latest version · v{current}"),
+                                    ToastKind::Success,
+                                );
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let message = e.user_message();
+                        self.update_status = UpdateStatus::Failed(e);
+                        if manual {
+                            self.toast(
+                                format!("Couldn't check for updates — {message}"),
+                                ToastKind::Error,
+                            );
+                        }
                     }
                 }
             }
@@ -1610,6 +1668,84 @@ impl State {
 
     pub fn open_about(&mut self) {
         self.navigate(Screen::About);
+    }
+
+    pub fn available_update(&self) -> Option<&UpdateInfo> {
+        self.update_status.available()
+    }
+
+    pub fn update_target_url(&self) -> Option<String> {
+        self.available_update().map(UpdateInfo::target_url)
+    }
+
+    pub fn start_update_check(&mut self, manual: bool) {
+        if matches!(self.update_status, UpdateStatus::Checking) {
+            if manual {
+                self.toast("Checking for updates…", ToastKind::Info);
+            }
+            return;
+        }
+        self.update_status = UpdateStatus::Checking;
+        let handle = self.handle.clone();
+        let spawned = rune::task::spawn("researcher-update", move || {
+            let result = update::fetch_latest();
+            handle.update(move |s, tx| {
+                s.apply_event(AppEvent::UpdateChecked { manual, result }, tx);
+                tx.instant();
+            });
+        });
+        if spawned.is_err() {
+            self.update_status = UpdateStatus::Failed(UpdateError::Internal(
+                "could not start background task".to_string(),
+            ));
+            if manual {
+                self.toast("Couldn't check for updates — try again", ToastKind::Error);
+            }
+        }
+    }
+
+    pub fn check_updates_manual(&mut self) {
+        self.start_update_check(true);
+    }
+
+    pub fn open_update_sheet(&mut self) {
+        if matches!(self.sheet, Some(Sheet::UpdateAvailable)) {
+            self.update_prompted = true;
+            return;
+        }
+        let _ = self.show_update_sheet();
+    }
+
+    pub fn dismiss_update_banner(&mut self) {
+        self.update_banner_dismissed = true;
+    }
+
+    fn show_update_sheet(&mut self) -> bool {
+        if self.booting || self.locked || self.privacy_cover || self.sheet.is_some() {
+            return false;
+        }
+        if self.available_update().is_none() {
+            return false;
+        }
+        self.sheet = Some(Sheet::UpdateAvailable);
+        self.update_prompted = true;
+        true
+    }
+
+    fn maybe_prompt_update(&mut self) -> bool {
+        if self.update_prompted {
+            return false;
+        }
+        self.show_update_sheet()
+    }
+
+    fn maybe_retry_update(&mut self) {
+        if self.booting || !self.online {
+            return;
+        }
+        if matches!(self.update_status, UpdateStatus::Idle | UpdateStatus::Failed(_)) {
+            self.start_update_check(false);
+        }
     }
 
     fn valid_segment(s: &str) -> bool {
@@ -2458,6 +2594,7 @@ impl State {
                     s.lock_error = None;
                     s.lock_unavailable = false;
                     s.apply_pending_route(tx);
+                    s.maybe_prompt_update();
                 }
                 Err(e) => {
                     if matches!(e, UserPresenceError::Unavailable | UserPresenceError::NotEnrolled) {
@@ -2482,6 +2619,7 @@ impl State {
         self.lock_unavailable = false;
         self.toast("App lock disabled", ToastKind::Info);
         self.apply_pending_route(tx);
+        self.maybe_prompt_update();
         tx.instant();
     }
 
@@ -2499,6 +2637,8 @@ impl State {
     pub fn on_visibility(&mut self, visible: bool) {
         if visible {
             self.privacy_cover = false;
+            self.maybe_retry_update();
+            self.maybe_prompt_update();
             if self.connected && !self.syncing && !self.auth_expired {
                 let stale = self
                     .last_sync
@@ -2519,6 +2659,8 @@ impl State {
     pub fn on_focus(&mut self, focused: bool) {
         if focused {
             self.privacy_cover = false;
+            self.maybe_retry_update();
+            self.maybe_prompt_update();
         } else {
             self.privacy_cover = true;
             if self.settings.lock_enabled {
@@ -2529,6 +2671,10 @@ impl State {
 
     pub fn on_network_change(&mut self, status: NetworkStatus) {
         self.online = status.online;
+        if status.online {
+            self.maybe_retry_update();
+            self.maybe_prompt_update();
+        }
         if status.online && self.connected && !self.syncing && !self.auth_expired {
             let stale = self
                 .last_sync
@@ -2568,6 +2714,9 @@ impl State {
             self.toast = None;
             changed = true;
         }
+        if self.maybe_prompt_update() {
+            changed = true;
+        }
         if self.connected && !self.syncing && !self.auth_expired && now >= self.next_poll_at {
             self.start_sync();
             self.next_poll_at = now + self.poll_seconds();
@@ -2579,6 +2728,16 @@ impl State {
         }
         if self.toast.is_some() {
             deadline = Some(deadline.map_or(self.toast_until, |d| d.min(self.toast_until)));
+        }
+        if self.available_update().is_some()
+            && !self.update_prompted
+            && !self.booting
+            && !self.locked
+            && !self.privacy_cover
+            && self.sheet.is_some()
+        {
+            let soon = now + 1;
+            deadline = Some(deadline.map_or(soon, |d| d.min(soon)));
         }
         if let Some(d) = deadline {
             let secs = d.saturating_sub(now).max(1);
