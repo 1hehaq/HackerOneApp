@@ -1,0 +1,16 @@
+#![forbid(unsafe_code)]
+
+mod api;
+mod app;
+mod icons;
+mod models;
+mod screens;
+mod state;
+mod storage;
+mod theme;
+mod ui;
+mod view;
+
+fn main() {
+    app::start();
+}

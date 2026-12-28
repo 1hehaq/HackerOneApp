@@ -1,0 +1,2099 @@
+//! Application state, navigation, sync, notifications, deep links, and privacy controls.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use rune::{
+    AppHandle, BackGestureEvent, ColorScheme, Image, ImageCache, Key, KeyEvent, NetworkStatus,
+    SecretInput, SecretString, StatusBarStyle, SystemChrome, TextEdit, Tx, UserPresenceError,
+    UserPresenceOptions, Waker, WindowHandle,
+};
+
+use crate::api::{ApiClient, ApiError, ErrorKind};
+use crate::models::*;
+use crate::storage;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PermissionState {
+    Unknown,
+    Allowed,
+    Provisional,
+    NotDetermined,
+    Denied,
+    Unavailable,
+    Requesting,
+}
+
+impl PermissionState {
+    pub fn from_rune(p: rune_notify::Permission) -> Self {
+        match p {
+            rune_notify::Permission::Allowed => Self::Allowed,
+            rune_notify::Permission::Provisional => Self::Provisional,
+            rune_notify::Permission::NotDetermined => Self::NotDetermined,
+            rune_notify::Permission::Denied => Self::Denied,
+            rune_notify::Permission::Unavailable => Self::Unavailable,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub fn allowed(self) -> bool {
+        matches!(self, Self::Allowed | Self::Provisional)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unknown => "Checking…",
+            Self::Allowed => "Allowed",
+            Self::Provisional => "Quiet delivery",
+            Self::NotDetermined => "Not asked yet",
+            Self::Denied => "Blocked in system settings",
+            Self::Unavailable => "Unavailable on this device",
+            Self::Requesting => "Waiting for permission…",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Success,
+    Error,
+}
+
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub message: String,
+    pub kind: ToastKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnboardingStep {
+    Welcome,
+    Privacy,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Onboarding(OnboardingStep),
+    Connect,
+    Home,
+    Inbox,
+    Report(String),
+    Notifications,
+    Programs,
+    Program(String),
+    Earnings,
+    Profile,
+    Settings,
+    Search,
+    Invitations,
+    Hacktivity,
+    Intents,
+    About,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Home,
+    Inbox,
+    Programs,
+    Account,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InboxFilter {
+    All,
+    NeedsAction,
+    Resolved,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InboxSort {
+    Recent,
+    Submitted,
+    Bounty,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramFilter {
+    All,
+    Bounties,
+    Bookmarked,
+    Gateway,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationFilter {
+    All,
+    Unread,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchTab {
+    Reports,
+    Programs,
+    Scopes,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramTab {
+    Overview,
+    Scope,
+    Rewards,
+    Policy,
+    Updates,
+    Weaknesses,
+    CustomFields,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportTab {
+    Overview,
+    Activity,
+    Attachments,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeFilter {
+    All,
+    Bounty,
+    Submission,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    Sort,
+    ReportActions(String),
+    ProgramActions(String),
+    TokenHelp,
+    DisconnectConfirm,
+    NotificationHelp,
+    AttachmentWarning(String),
+    About,
+}
+
+pub enum AppEvent {
+    Boot {
+        session: Option<(String, String)>,
+        cache: Option<CacheData>,
+        pending: Option<String>,
+        settings: Settings,
+    },
+    TokenValidated {
+        generation: u64,
+        username: String,
+        token: SecretString,
+        result: Result<Profile, ApiError>,
+    },
+    SyncCore {
+        generation: u64,
+        profile: Result<Profile, ApiError>,
+        reports: Result<(Vec<ReportSummary>, bool), ApiError>,
+        programs: Result<(Vec<ProgramSummary>, bool), ApiError>,
+        notifications: Result<Vec<Notification>, ApiError>,
+        balance: Result<f64, ApiError>,
+    },
+    SyncSecondary {
+        generation: u64,
+        earnings: Result<Vec<Earning>, ApiError>,
+        payouts: Result<Vec<Payout>, ApiError>,
+        invitations: Result<Vec<Invitation>, ApiError>,
+        hacktivity: Result<Vec<HacktivityItem>, ApiError>,
+        intents: Result<Vec<ReportIntent>, ApiError>,
+    },
+    ReportLoaded {
+        generation: u64,
+        id: String,
+        result: Result<(ReportSummary, ReportDetail), ApiError>,
+    },
+    ProgramLoaded {
+        generation: u64,
+        handle: String,
+        result: Result<ProgramDetail, ApiError>,
+    },
+    ProgramExtrasLoaded {
+        generation: u64,
+        handle: String,
+        result: ProgramExtras,
+    },
+}
+
+pub struct State {
+    pub handle: AppHandle<State>,
+    pub window: Arc<Mutex<Option<WindowHandle>>>,
+    pub click_rx: Receiver<(String, String)>,
+
+    pub booting: bool,
+    pub connected: bool,
+    pub username: String,
+    pub profile: Option<Profile>,
+    pub reports: Vec<ReportSummary>,
+    pub programs: Vec<ProgramSummary>,
+    pub notifications: Vec<Notification>,
+    pub balance: Option<f64>,
+    pub earnings: Vec<Earning>,
+    pub payouts: Vec<Payout>,
+    pub invitations: Vec<Invitation>,
+    pub hacktivity: Vec<HacktivityItem>,
+    pub intents: Vec<ReportIntent>,
+
+    pub report_details: HashMap<String, ReportDetail>,
+    pub report_fetched_at: HashMap<String, u64>,
+    pub program_details: HashMap<String, ProgramDetail>,
+    pub program_fetched_at: HashMap<String, u64>,
+    pub program_extras: HashMap<String, ProgramExtras>,
+    pub program_extras_loading: HashSet<String>,
+    pub report_loading: HashSet<String>,
+    pub report_errors: HashMap<String, ApiError>,
+    pub program_loading: HashSet<String>,
+    pub program_errors: HashMap<String, ApiError>,
+
+    pub syncing: bool,
+    pub sync_error: Option<ApiError>,
+    pub auth_expired: bool,
+    pub last_sync: Option<u64>,
+    pub notifications_seeded: bool,
+    pub next_poll_at: u64,
+    pub generation: u64,
+    pub connect_generation: u64,
+
+    pub settings: Settings,
+    pub notification_permission: PermissionState,
+    pub read_notification_ids: HashSet<String>,
+    pub seen_notification_ids: HashSet<String>,
+
+    pub screen: Screen,
+    pub tab: Tab,
+    pub stack: Vec<Screen>,
+    pub sheet: Option<Sheet>,
+    pub toast: Option<Toast>,
+    pub toast_until: u64,
+
+    pub privacy_cover: bool,
+    pub locked: bool,
+    pub lock_error: Option<String>,
+    pub lock_pending: bool,
+    pub lock_unavailable: bool,
+    pub pending_route: Option<String>,
+    pub deep_link_error: Option<String>,
+
+    pub inbox_filter: InboxFilter,
+    pub inbox_sort: InboxSort,
+    pub program_filter: ProgramFilter,
+    pub notification_filter: NotificationFilter,
+    pub search_tab: SearchTab,
+    pub program_tab: ProgramTab,
+    pub report_tab: ReportTab,
+    pub scope_filter: ScopeFilter,
+    pub program_tabs: HashMap<String, ProgramTab>,
+    pub program_scope_filters: HashMap<String, ScopeFilter>,
+
+    pub inbox_query: TextEdit,
+    pub search_query: TextEdit,
+    pub program_query: TextEdit,
+    pub username_input: TextEdit,
+    pub token_input: SecretInput,
+    pub connect_error: Option<ApiError>,
+    pub connecting: bool,
+    pub online: bool,
+    pub capture_applied: Option<bool>,
+    pub image_cache: Option<ImageCache>,
+    pub dither: Option<Image>,
+}
+
+impl State {
+    pub fn new(
+        handle: AppHandle<State>,
+        window: Arc<Mutex<Option<WindowHandle>>>,
+        click_rx: Receiver<(String, String)>,
+    ) -> Self {
+        Self {
+            handle,
+            window,
+            click_rx,
+            booting: true,
+            connected: false,
+            username: String::new(),
+            profile: None,
+            reports: Vec::new(),
+            programs: Vec::new(),
+            notifications: Vec::new(),
+            balance: None,
+            earnings: Vec::new(),
+            payouts: Vec::new(),
+            invitations: Vec::new(),
+            hacktivity: Vec::new(),
+            intents: Vec::new(),
+            report_details: HashMap::new(),
+            report_fetched_at: HashMap::new(),
+            program_details: HashMap::new(),
+            program_fetched_at: HashMap::new(),
+            program_extras: HashMap::new(),
+            program_extras_loading: HashSet::new(),
+            report_loading: HashSet::new(),
+            report_errors: HashMap::new(),
+            program_loading: HashSet::new(),
+            program_errors: HashMap::new(),
+            syncing: false,
+            sync_error: None,
+            auth_expired: false,
+            last_sync: None,
+            notifications_seeded: false,
+            next_poll_at: 0,
+            generation: 0,
+            connect_generation: 0,
+            settings: Settings::default_settings(),
+            notification_permission: PermissionState::Unknown,
+            read_notification_ids: HashSet::new(),
+            seen_notification_ids: HashSet::new(),
+            screen: Screen::Onboarding(OnboardingStep::Welcome),
+            tab: Tab::Home,
+            stack: Vec::new(),
+            sheet: None,
+            toast: None,
+            toast_until: 0,
+            privacy_cover: false,
+            locked: false,
+            lock_error: None,
+            lock_pending: false,
+            lock_unavailable: false,
+            pending_route: None,
+            deep_link_error: None,
+            inbox_filter: InboxFilter::All,
+            inbox_sort: InboxSort::Recent,
+            program_filter: ProgramFilter::All,
+            notification_filter: NotificationFilter::All,
+            search_tab: SearchTab::Reports,
+            program_tab: ProgramTab::Overview,
+            report_tab: ReportTab::Overview,
+            scope_filter: ScopeFilter::All,
+            program_tabs: HashMap::new(),
+            program_scope_filters: HashMap::new(),
+            inbox_query: TextEdit::new(""),
+            search_query: TextEdit::new(""),
+            program_query: TextEdit::new(""),
+            username_input: TextEdit::new(""),
+            token_input: SecretInput::new(""),
+            connect_error: None,
+            connecting: false,
+            online: true,
+            capture_applied: None,
+            image_cache: None,
+            dither: None,
+        }
+    }
+
+    pub fn setup(&mut self, waker: Waker) {
+        let cache = ImageCache::new(waker);
+        self.dither = Some(cache.load(&include_bytes!("../assets/dither.png")[..]));
+        self.image_cache = Some(cache);
+        self.bootstrap();
+    }
+
+    pub fn is_dark(&self, system_dark: bool) -> bool {
+        match self.settings.theme.as_str() {
+            "light" => false,
+            "system" => system_dark,
+            _ => true,
+        }
+    }
+
+    pub fn bootstrap(&mut self) {
+        let handle = self.handle.clone();
+        let _ = rune::task::spawn("researcher-boot", move || {
+            let session = storage::load_session();
+            let cache = storage::load_cache();
+            let pending = storage::take_pending_route();
+            let settings = storage::load_settings();
+            handle.update(move |s, tx| {
+                s.apply_event(
+                    AppEvent::Boot { session, cache, pending, settings },
+                    tx,
+                );
+                tx.instant();
+            });
+        });
+        let h = self.handle.clone();
+        rune_notify::permission(move |p| {
+            let state = PermissionState::from_rune(p);
+            let h = h.clone();
+            h.update(move |s, tx| {
+                s.notification_permission = state;
+                tx.instant();
+            });
+        });
+    }
+
+    pub fn apply_event(&mut self, event: AppEvent, tx: &mut Tx) {
+        match event {
+            AppEvent::Boot { session, cache, pending, settings } => {
+                self.booting = false;
+                self.settings = settings;
+                apply_chrome(tx, &self.settings.theme);
+                self.apply_capture_block();
+                if let Some(route) = pending {
+                    self.pending_route = Some(route);
+                }
+                let lock = self.settings.lock_enabled;
+                if let Some(cache) = cache {
+                    if let Some((u, _)) = &session {
+                        if cache.username == *u {
+                            self.apply_cache(cache);
+                        }
+                    }
+                }
+                if let Some((username, _)) = session {
+                    self.connected = true;
+                    self.username = username;
+                    self.screen = Screen::Home;
+                    self.tab = Tab::Home;
+                    self.stack.clear();
+                    self.finish_boot(lock, tx);
+                    self.start_sync();
+                } else {
+                    self.screen = Screen::Onboarding(OnboardingStep::Welcome);
+                    self.tab = Tab::Home;
+                    self.stack.clear();
+                    self.apply_pending_route(tx);
+                }
+            }
+            AppEvent::TokenValidated { generation, username, token, result } => {
+                if generation != self.connect_generation {
+                    return;
+                }
+                self.connecting = false;
+                match result {
+                    Ok(profile) => {
+                        self.reset_account_state();
+                        self.connected = true;
+                        self.profile = Some(profile);
+                        self.username = username;
+                        self.connect_error = None;
+                        self.screen = Screen::Home;
+                        self.tab = Tab::Home;
+                        self.stack.clear();
+                        self.sheet = None;
+                        self.token_input.clear_and_hide();
+                        let _ = cache_worker().send(CacheCommand::Clear(None));
+                        self.start_sync();
+                        self.toast("Connected to HackerOne", ToastKind::Success);
+                        if !self.settings.lock_enabled {
+                            self.apply_pending_route(tx);
+                        }
+                    }
+                    Err(e) => {
+                        if self.token_input.is_empty() {
+                            self.token_input.replace(token);
+                        }
+                        self.connect_error = Some(e);
+                    }
+                }
+            }
+            AppEvent::SyncCore { generation, profile, reports, programs, notifications, balance } => {
+                if generation != self.generation || !self.connected {
+                    return;
+                }
+                self.syncing = false;
+                let mut any_ok = false;
+                let mut first_err: Option<ApiError> = None;
+                let mut unauthorized = false;
+                match profile {
+                    Ok(p) => {
+                        self.profile = Some(p);
+                        any_ok = true;
+                    }
+                    Err(e) => {
+                        if e.kind == ErrorKind::Unauthorized {
+                            unauthorized = true;
+                        }
+                        first_err.get_or_insert(e);
+                    }
+                }
+                match reports {
+                    Ok((list, _)) => {
+                        self.reports = list;
+                        any_ok = true;
+                    }
+                    Err(e) => {
+                        if e.kind == ErrorKind::Unauthorized {
+                            unauthorized = true;
+                        }
+                        first_err.get_or_insert(e);
+                    }
+                }
+                match programs {
+                    Ok((list, _)) => {
+                        self.programs = list;
+                        any_ok = true;
+                    }
+                    Err(e) => {
+                        if e.kind == ErrorKind::Unauthorized {
+                            unauthorized = true;
+                        }
+                        first_err.get_or_insert(e);
+                    }
+                }
+                match notifications {
+                    Ok(list) => {
+                        let first = !self.notifications_seeded;
+                        self.post_new_notifications(&list, first);
+                        self.notifications = list;
+                        self.notifications_seeded = true;
+                        any_ok = true;
+                    }
+                    Err(e) => {
+                        if e.kind == ErrorKind::Unauthorized {
+                            unauthorized = true;
+                        }
+                        first_err.get_or_insert(e);
+                    }
+                }
+                match balance {
+                    Ok(b) => {
+                        self.balance = Some(b);
+                        any_ok = true;
+                    }
+                    Err(e) => {
+                        if e.kind == ErrorKind::Unauthorized {
+                            unauthorized = true;
+                        }
+                    }
+                }
+                for r in &mut self.reports {
+                    if r.program_name.as_deref().map(|n| n.trim().is_empty()).unwrap_or(true) {
+                        if let Some(handle) = r.program_handle.as_deref() {
+                            if let Some(p) = self.programs.iter().find(|p| p.handle == handle) {
+                                r.program_name = Some(p.display_name());
+                            }
+                        }
+                    }
+                }
+                if unauthorized {
+                    self.auth_expired = true;
+                }
+                if any_ok {
+                    self.last_sync = Some(now_unix());
+                }
+                self.sync_error = first_err;
+                self.next_poll_at = now_unix() + self.poll_seconds();
+                if any_ok {
+                    self.persist();
+                }
+                self.update_badge();
+                if self.auth_expired {
+                    self.toast("Your API token was not accepted", ToastKind::Error);
+                }
+            }
+            AppEvent::SyncSecondary { generation, earnings, payouts, invitations, hacktivity, intents } => {
+                if generation != self.generation || !self.connected {
+                    return;
+                }
+                let mut any_ok = false;
+                let mut first_err: Option<ApiError> = None;
+                let mut unauthorized = false;
+                let note = |e: ApiError, first_err: &mut Option<ApiError>, unauthorized: &mut bool| {
+                    if e.kind == ErrorKind::Unauthorized {
+                        *unauthorized = true;
+                    }
+                    first_err.get_or_insert(e);
+                };
+                match earnings {
+                    Ok(v) => {
+                        self.earnings = v;
+                        any_ok = true;
+                    }
+                    Err(e) => note(e, &mut first_err, &mut unauthorized),
+                }
+                match payouts {
+                    Ok(v) => {
+                        self.payouts = v;
+                        any_ok = true;
+                    }
+                    Err(e) => note(e, &mut first_err, &mut unauthorized),
+                }
+                match invitations {
+                    Ok(v) => {
+                        self.invitations = v;
+                        any_ok = true;
+                    }
+                    Err(e) => note(e, &mut first_err, &mut unauthorized),
+                }
+                match hacktivity {
+                    Ok(v) => {
+                        self.hacktivity = v;
+                        any_ok = true;
+                    }
+                    Err(e) => note(e, &mut first_err, &mut unauthorized),
+                }
+                match intents {
+                    Ok(v) => {
+                        self.intents = v;
+                        any_ok = true;
+                    }
+                    Err(e) => note(e, &mut first_err, &mut unauthorized),
+                }
+                if unauthorized {
+                    self.auth_expired = true;
+                }
+                if any_ok {
+                    self.last_sync = Some(now_unix());
+                }
+                if self.sync_error.is_none() {
+                    self.sync_error = first_err;
+                }
+                if any_ok {
+                    self.persist();
+                }
+            }
+            AppEvent::ReportLoaded { generation, id, result } => {
+                if generation != self.generation || !self.connected {
+                    return;
+                }
+                self.report_loading.remove(&id);
+                match result {
+                    Ok((summary, detail)) => {
+                        if let Some(pos) = self.reports.iter().position(|r| r.id == id) {
+                            self.reports[pos] = summary;
+                        } else {
+                            self.reports.insert(0, summary);
+                        }
+                        self.report_fetched_at.insert(id.clone(), now_unix());
+                        self.report_details.insert(id.clone(), detail);
+                        self.report_errors.remove(&id);
+                    }
+                    Err(e) => {
+                        self.report_errors.insert(id, e);
+                    }
+                }
+            }
+            AppEvent::ProgramLoaded { generation, handle, result } => {
+                if generation != self.generation || !self.connected {
+                    return;
+                }
+                self.program_loading.remove(&handle);
+                match result {
+                    Ok(detail) => {
+                        if let Some(pos) = self.programs.iter().position(|p| p.handle == handle) {
+                            self.programs[pos] = detail.summary.clone();
+                        } else {
+                            self.programs.insert(0, detail.summary.clone());
+                        }
+                        self.program_fetched_at.insert(handle.clone(), now_unix());
+                        self.program_details.insert(handle.clone(), detail);
+                        self.program_errors.remove(&handle);
+                        if !self.program_extras.contains_key(&handle) {
+                            self.start_program_extras(&handle);
+                        }
+                    }
+                    Err(e) => {
+                        self.program_errors.insert(handle, e);
+                    }
+                }
+            }
+            AppEvent::ProgramExtrasLoaded { generation, handle, result } => {
+                if generation != self.generation || !self.connected {
+                    return;
+                }
+                self.program_extras_loading.remove(&handle);
+                self.program_extras.insert(handle, result);
+            }
+        }
+    }
+
+    pub fn poll_seconds(&self) -> u64 {
+        self.settings.poll_seconds.clamp(15, 300)
+    }
+
+    pub fn start_sync(&mut self) {
+        if !self.connected || self.syncing {
+            return;
+        }
+        self.generation += 1;
+        let generation = self.generation;
+        self.syncing = true;
+        self.sync_error = None;
+        self.auth_expired = false;
+        self.next_poll_at = now_unix() + self.poll_seconds();
+        let handle = self.handle.clone();
+        let _ = rune::task::spawn("researcher-sync", move || {
+            let session = storage::load_session();
+            let client = session.map(|(u, t)| ApiClient::new(u, t));
+            let (profile, reports, programs, notifications, balance) = if let Some(c) = &client {
+                (
+                    c.fetch_profile(),
+                    c.fetch_reports(),
+                    c.fetch_programs(),
+                    c.fetch_notifications(),
+                    c.fetch_balance(),
+                )
+            } else {
+                let e = || ApiError::new(ErrorKind::Unauthorized, "Not connected");
+                (Err(e()), Err(e()), Err(e()), Err(e()), Err(e()))
+            };
+            let unauthorized = matches!(&profile, Err(e) if e.kind == ErrorKind::Unauthorized);
+            let h = handle.clone();
+            h.update(move |s, tx| {
+                s.apply_event(
+                    AppEvent::SyncCore { generation, profile, reports, programs, notifications, balance },
+                    tx,
+                );
+                tx.instant();
+            });
+            if unauthorized {
+                return;
+            }
+            let (earnings, payouts, invitations, hacktivity, intents) = if let Some(c) = &client {
+                (
+                    c.fetch_earnings(),
+                    c.fetch_payouts(),
+                    c.fetch_invitations(),
+                    c.fetch_hacktivity(),
+                    c.fetch_intents(),
+                )
+            } else {
+                let e = || ApiError::new(ErrorKind::Unauthorized, "Not connected");
+                (Err(e()), Err(e()), Err(e()), Err(e()), Err(e()))
+            };
+            let h = handle.clone();
+            h.update(move |s, tx| {
+                s.apply_event(
+                    AppEvent::SyncSecondary { generation, earnings, payouts, invitations, hacktivity, intents },
+                    tx,
+                );
+                tx.instant();
+            });
+        });
+    }
+
+    pub fn start_report_detail(&mut self, id: &str) {
+        if self.report_details.contains_key(id) || self.report_loading.contains(id) {
+            return;
+        }
+        self.fetch_report_detail(id);
+    }
+
+    fn fetch_report_detail(&mut self, id: &str) {
+        self.report_loading.insert(id.to_string());
+        self.report_errors.remove(id);
+        let handle = self.handle.clone();
+        let id_owned = id.to_string();
+        let id_event = id_owned.clone();
+        let generation = self.generation;
+        let _ = rune::task::spawn("researcher-report", move || {
+            let result = match storage::load_session() {
+                Some((u, t)) => ApiClient::new(u, t).fetch_report(&id_owned),
+                None => Err(ApiError::new(ErrorKind::Unauthorized, "Not connected")),
+            };
+            handle.update(move |s, tx| {
+                s.apply_event(AppEvent::ReportLoaded { generation, id: id_event, result }, tx);
+                tx.instant();
+            });
+        });
+    }
+
+    pub fn reload_report(&mut self, id: &str) {
+        if self.report_loading.contains(id) {
+            return;
+        }
+        self.fetch_report_detail(id);
+    }
+
+    pub fn reload_program(&mut self, handle: &str) {
+        if self.program_loading.contains(handle) {
+            return;
+        }
+        self.program_extras.remove(handle);
+        self.fetch_program_detail(handle);
+    }
+
+    pub fn start_program_detail(&mut self, handle: &str) {
+        let has_detail = self.program_details.contains_key(handle);
+        let has_extras = self.program_extras.get(handle).is_some_and(|e| e.error.is_none());
+        if has_detail && has_extras {
+            return;
+        }
+        if has_detail {
+            self.start_program_extras(handle);
+            return;
+        }
+        if self.program_loading.contains(handle) {
+            return;
+        }
+        self.fetch_program_detail(handle);
+    }
+
+    fn fetch_program_detail(&mut self, handle: &str) {
+        self.program_loading.insert(handle.to_string());
+        self.program_errors.remove(handle);
+        let h = self.handle.clone();
+        let handle_owned = handle.to_string();
+        let handle_event = handle_owned.clone();
+        let generation = self.generation;
+        let _ = rune::task::spawn("researcher-program", move || {
+            let result = match storage::load_session() {
+                Some((u, t)) => ApiClient::new(u, t).fetch_program(&handle_owned),
+                None => Err(ApiError::new(ErrorKind::Unauthorized, "Not connected")),
+            };
+            h.update(move |s, tx| {
+                s.apply_event(AppEvent::ProgramLoaded { generation, handle: handle_event, result }, tx);
+                tx.instant();
+            });
+        });
+    }
+
+    pub fn start_program_extras(&mut self, handle: &str) {
+        if self.program_extras.get(handle).is_some_and(|e| e.error.is_none()) {
+            return;
+        }
+        if self.program_extras_loading.contains(handle) {
+            return;
+        }
+        self.program_extras_loading.insert(handle.to_string());
+        self.program_extras.remove(handle);
+        let h = self.handle.clone();
+        let handle_owned = handle.to_string();
+        let handle_event = handle_owned.clone();
+        let generation = self.generation;
+        let _ = rune::task::spawn("researcher-program-extras", move || {
+            let result = match storage::load_session() {
+                Some((u, t)) => ApiClient::new(u, t).fetch_program_extras(&handle_owned),
+                None => ProgramExtras {
+                    loaded: false,
+                    error: Some("Not connected".to_string()),
+                    ..ProgramExtras::default()
+                },
+            };
+            h.update(move |s, tx| {
+                s.apply_event(AppEvent::ProgramExtrasLoaded { generation, handle: handle_event, result }, tx);
+                tx.instant();
+            });
+        });
+    }
+
+    pub fn submit_connect(&mut self) {
+        if self.connecting {
+            return;
+        }
+        let username = self.username_input.text.trim().to_string();
+        if username.is_empty() {
+            self.connect_error = Some(ApiError::new(ErrorKind::Validation, "Enter your HackerOne username"));
+            return;
+        }
+        let token = self.token_input.take_secret();
+        if token.expose_secret(|t| t.trim().is_empty()) {
+            self.token_input.replace(token);
+            self.connect_error = Some(ApiError::new(ErrorKind::Validation, "Enter your API token"));
+            return;
+        }
+        self.connecting = true;
+        self.connect_error = None;
+        self.connect_generation += 1;
+        let generation = self.connect_generation;
+        let handle = self.handle.clone();
+        let _ = rune::task::spawn("researcher-validate", move || {
+            let result = token.expose_secret(|t| ApiClient::new(username.clone(), t.trim()).validate());
+            let result = match result {
+                Ok(profile) => match token.expose_secret(|t| storage::save_session(&username, t.trim())) {
+                    Ok(()) => Ok(profile),
+                    Err(e) => Err(ApiError::new(ErrorKind::Config, e)),
+                },
+                Err(e) => Err(e),
+            };
+            handle.update(move |s, tx| {
+                s.apply_event(AppEvent::TokenValidated { generation, username, token, result }, tx);
+                tx.instant();
+            });
+        });
+    }
+
+    fn finish_boot(&mut self, lock: bool, tx: &mut Tx) {
+        if lock && self.connected {
+            self.locked = true;
+            self.privacy_cover = true;
+        } else {
+            self.apply_pending_route(tx);
+        }
+    }
+
+    fn reset_account_state(&mut self) {
+        let _ = rune_notify::remove_group("researcher-notifications");
+        self.generation += 1;
+        self.connect_generation += 1;
+        self.connected = false;
+        self.username.clear();
+        self.profile = None;
+        self.reports.clear();
+        self.programs.clear();
+        self.notifications.clear();
+        self.balance = None;
+        self.earnings.clear();
+        self.payouts.clear();
+        self.invitations.clear();
+        self.hacktivity.clear();
+        self.intents.clear();
+        self.report_details.clear();
+        self.report_fetched_at.clear();
+        self.program_details.clear();
+        self.program_fetched_at.clear();
+        self.program_extras.clear();
+        self.program_extras_loading.clear();
+        self.report_loading.clear();
+        self.program_loading.clear();
+        self.report_errors.clear();
+        self.program_errors.clear();
+        self.syncing = false;
+        self.sync_error = None;
+        self.auth_expired = false;
+        self.last_sync = None;
+        self.notifications_seeded = false;
+        self.read_notification_ids.clear();
+        self.seen_notification_ids.clear();
+        self.inbox_filter = InboxFilter::All;
+        self.inbox_sort = InboxSort::Recent;
+        self.program_filter = ProgramFilter::All;
+        self.notification_filter = NotificationFilter::All;
+        self.search_tab = SearchTab::Reports;
+        self.program_tab = ProgramTab::Overview;
+        self.report_tab = ReportTab::Overview;
+        self.scope_filter = ScopeFilter::All;
+        self.inbox_query = TextEdit::new("");
+        self.search_query = TextEdit::new("");
+        self.program_query = TextEdit::new("");
+        self.username_input = TextEdit::new("");
+        self.token_input.clear_and_hide();
+        self.connect_error = None;
+        self.connecting = false;
+        self.stack.clear();
+        self.sheet = None;
+        self.deep_link_error = None;
+        self.next_poll_at = 0;
+        self.program_tabs.clear();
+        self.program_scope_filters.clear();
+    }
+
+    pub fn disconnect(&mut self) {
+        self.reset_account_state();
+        self.screen = Screen::Onboarding(OnboardingStep::Welcome);
+        self.tab = Tab::Home;
+        self.locked = false;
+        self.privacy_cover = false;
+        self.lock_error = None;
+        self.lock_pending = false;
+        self.lock_unavailable = false;
+        self.pending_route = None;
+        let _ = rune_notify::remove_group("researcher-notifications");
+        let (ack_tx, ack_rx) = mpsc::channel();
+        let wiped = if cache_worker().send(CacheCommand::Wipe(ack_tx)).is_ok() {
+            ack_rx.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err("Timed out erasing local data".to_string()))
+        } else {
+            Err("Local data worker unavailable".to_string())
+        };
+        match wiped {
+            Ok(()) => self.toast("Disconnected and local data erased", ToastKind::Success),
+            Err(e) => self.toast(format!("Disconnected, but local erase failed: {e}"), ToastKind::Error),
+        }
+    }
+
+    pub fn open_connect(&mut self) {
+        self.connect_generation += 1;
+        self.connecting = false;
+        let prefill = self.username.clone();
+        self.username_input = TextEdit::new(prefill);
+        self.token_input.clear_and_hide();
+        self.connect_error = None;
+        self.navigate(Screen::Connect);
+    }
+
+    pub fn open_connect_onboarding(&mut self) {
+        self.connect_generation += 1;
+        self.connecting = false;
+        self.username_input = TextEdit::new("");
+        self.token_input.clear_and_hide();
+        self.connect_error = None;
+        self.navigate(Screen::Connect);
+    }
+
+    pub fn back_to_welcome(&mut self) {
+        self.connect_generation += 1;
+        self.connecting = false;
+        self.connect_error = None;
+        self.token_input.clear_and_hide();
+        self.screen = Screen::Onboarding(OnboardingStep::Welcome);
+        self.stack.clear();
+        self.sheet = None;
+    }
+
+    pub fn tab_root(tab: Tab) -> Screen {
+        match tab {
+            Tab::Home => Screen::Home,
+            Tab::Inbox => Screen::Inbox,
+            Tab::Programs => Screen::Programs,
+            Tab::Account => Screen::Profile,
+        }
+    }
+
+    pub fn shows_tab_bar(&self) -> bool {
+        matches!(self.screen, Screen::Home | Screen::Inbox | Screen::Programs | Screen::Profile)
+    }
+
+    fn tab_for_screen(screen: &Screen) -> Option<Tab> {
+        match screen {
+            Screen::Home => Some(Tab::Home),
+            Screen::Inbox => Some(Tab::Inbox),
+            Screen::Programs => Some(Tab::Programs),
+            Screen::Profile => Some(Tab::Account),
+            _ => None,
+        }
+    }
+
+    fn save_program_view(&mut self) {
+        if let Screen::Program(h) = &self.screen {
+            self.program_tabs.insert(h.clone(), self.program_tab);
+            self.program_scope_filters.insert(h.clone(), self.scope_filter);
+        }
+    }
+
+    fn restore_program_view(&mut self, handle: &str) {
+        self.program_tab = self.program_tabs.get(handle).copied().unwrap_or(ProgramTab::Overview);
+        self.scope_filter = self.program_scope_filters.get(handle).copied().unwrap_or(ScopeFilter::All);
+    }
+
+    pub fn open_tab(&mut self, tab: Tab) {
+        self.save_program_view();
+        self.tab = tab;
+        self.screen = Self::tab_root(tab);
+        self.stack.clear();
+        self.sheet = None;
+    }
+
+    pub fn navigate(&mut self, screen: Screen) {
+        if self.screen != screen {
+            self.save_program_view();
+            self.stack.push(self.screen.clone());
+        }
+        if let Some(tab) = Self::tab_for_screen(&screen) {
+            self.tab = tab;
+        }
+        self.screen = screen;
+        self.sheet = None;
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        if self.sheet.is_some() {
+            return true;
+        }
+        match &self.screen {
+            Screen::Onboarding(OnboardingStep::Welcome) => return false,
+            Screen::Onboarding(OnboardingStep::Privacy) => return true,
+            _ => {}
+        }
+        !self.stack.is_empty()
+            || self.screen != Self::tab_root(self.tab)
+            || self.tab != Tab::Home
+    }
+
+    pub fn go_back(&mut self) -> bool {
+        if self.sheet.is_some() {
+            self.sheet = None;
+            return true;
+        }
+        match &self.screen {
+            Screen::Onboarding(OnboardingStep::Welcome) => return false,
+            Screen::Onboarding(OnboardingStep::Privacy) => {
+                self.screen = Screen::Onboarding(OnboardingStep::Welcome);
+                return true;
+            }
+            _ => {}
+        }
+        if let Some(prev) = self.stack.pop() {
+            self.screen = prev;
+            if let Some(tab) = Self::tab_for_screen(&self.screen) {
+                self.tab = tab;
+            }
+            if let Screen::Program(h) = &self.screen {
+                let h = h.clone();
+                self.restore_program_view(&h);
+            }
+            return true;
+        }
+        if let Screen::Connect = self.screen {
+            self.screen = Screen::Onboarding(OnboardingStep::Privacy);
+            return true;
+        }
+        let root = Self::tab_root(self.tab);
+        if self.screen != root {
+            self.screen = root;
+            return true;
+        }
+        if self.tab != Tab::Home {
+            self.tab = Tab::Home;
+            self.screen = Screen::Home;
+            return true;
+        }
+        false
+    }
+
+    pub fn open_report(&mut self, id: &str) {
+        self.navigate(Screen::Report(id.to_string()));
+        self.report_tab = ReportTab::Overview;
+        self.start_report_detail(id);
+    }
+
+    pub fn open_program(&mut self, handle: &str) {
+        self.navigate(Screen::Program(handle.to_string()));
+        self.restore_program_view(handle);
+        self.start_program_detail(handle);
+    }
+
+    pub fn open_inbox(&mut self) {
+        self.inbox_filter = InboxFilter::All;
+        self.inbox_query = TextEdit::new("");
+        self.open_tab(Tab::Inbox);
+    }
+
+    pub fn open_inbox_filter(&mut self, filter: InboxFilter) {
+        self.inbox_filter = filter;
+        self.inbox_query = TextEdit::new("");
+        self.open_tab(Tab::Inbox);
+    }
+
+    pub fn open_program_tab(&mut self, handle: &str, tab: ProgramTab) {
+        self.navigate(Screen::Program(handle.to_string()));
+        self.restore_program_view(handle);
+        self.program_tab = tab;
+        self.start_program_detail(handle);
+    }
+
+    pub fn open_notifications(&mut self) {
+        self.navigate(Screen::Notifications);
+    }
+
+    pub fn open_settings(&mut self) {
+        self.navigate(Screen::Settings);
+    }
+
+    pub fn open_search(&mut self) {
+        self.navigate(Screen::Search);
+    }
+
+    pub fn open_earnings(&mut self) {
+        self.navigate(Screen::Earnings);
+    }
+
+    pub fn open_profile(&mut self) {
+        self.navigate(Screen::Profile);
+    }
+
+    pub fn open_invitations(&mut self) {
+        self.navigate(Screen::Invitations);
+    }
+
+    pub fn open_hacktivity(&mut self) {
+        self.navigate(Screen::Hacktivity);
+    }
+
+    pub fn open_intents(&mut self) {
+        self.navigate(Screen::Intents);
+    }
+
+    pub fn open_about(&mut self) {
+        self.navigate(Screen::About);
+    }
+
+    fn valid_segment(s: &str) -> bool {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    }
+
+    pub fn handle_url(&mut self, url: &str) {
+        let raw = url.trim();
+        let route = raw
+            .strip_prefix("researcher://")
+            .unwrap_or(raw)
+            .trim_start_matches('/');
+        if route.is_empty() {
+            return;
+        }
+        if self.booting || !self.connected || self.locked {
+            self.pending_route = Some(route.to_string());
+            let _ = storage::save_pending_route(route);
+            return;
+        }
+        self.route_to(route);
+    }
+
+    pub fn apply_pending_route(&mut self, _tx: &mut Tx) {
+        if self.booting || !self.connected || self.locked {
+            return;
+        }
+        if let Some(route) = self.pending_route.take() {
+            self.route_to(&route);
+        }
+    }
+
+    pub fn route_to(&mut self, route: &str) {
+        let route = route.trim().trim_start_matches('/');
+        let route = route
+            .strip_prefix("reports/")
+            .map(|id| format!("report/{id}"))
+            .or_else(|| route.strip_prefix("programs/").map(|h| format!("program/{h}")))
+            .unwrap_or_else(|| route.to_string());
+        let route = route.as_str();
+        if let Some(id) = route.strip_prefix("report/") {
+            if Self::valid_segment(id) {
+                self.open_report(id);
+                return;
+            }
+        }
+        if let Some(handle) = route.strip_prefix("program/") {
+            if Self::valid_segment(handle) {
+                self.open_program(handle);
+                return;
+            }
+        }
+        if route == "notifications" {
+            self.open_notifications();
+            return;
+        }
+        if route == "settings" {
+            self.open_settings();
+            return;
+        }
+        if route == "inbox" {
+            self.open_inbox();
+            return;
+        }
+        if route == "search" {
+            self.open_search();
+            return;
+        }
+        if route == "earnings" {
+            self.open_earnings();
+            return;
+        }
+        if route == "profile" {
+            self.open_profile();
+            return;
+        }
+        if route == "invitations" {
+            self.open_invitations();
+            return;
+        }
+        if route == "hacktivity" {
+            self.open_hacktivity();
+            return;
+        }
+        if route == "intents" {
+            self.open_intents();
+            return;
+        }
+        if route == "about" {
+            self.open_about();
+            return;
+        }
+        self.deep_link_error = Some(format!("Unknown link: {route}"));
+        self.toast("That link is not supported", ToastKind::Error);
+    }
+
+    pub fn handle_notification_click(&mut self, route: &str, id: &str) {
+        if self.booting || !self.connected || self.locked {
+            if !route.is_empty() {
+                self.pending_route = Some(route.to_string());
+                let _ = storage::save_pending_route(route);
+            }
+            return;
+        }
+        if !id.is_empty() {
+            let nid = id.strip_prefix("researcher-").unwrap_or(id);
+            self.mark_notification_read(nid);
+            let _ = rune_notify::remove(&[id]);
+        }
+        if route.is_empty() {
+            self.open_notifications();
+        } else {
+            self.route_to(route);
+        }
+    }
+
+    pub fn post_new_notifications(&mut self, list: &[Notification], first_sync: bool) {
+        let can_post = !first_sync
+            && self.settings.notifications_enabled
+            && self.notification_permission.allowed()
+            && !rune_notify::app_focused();
+        let mut posted = 0usize;
+        for n in list {
+            let is_new = !self.seen_notification_ids.contains(&n.id);
+            if can_post && is_new && n.unread && posted < 5 {
+                self.post_local_notification(n);
+                posted += 1;
+            }
+            self.seen_notification_ids.insert(n.id.clone());
+        }
+    }
+
+    pub fn post_local_notification(&self, n: &Notification) {
+        let mut notif = rune_notify::Notification::new(format!("researcher-{}", n.id), n.title())
+            .body(n.body())
+            .info("route", n.route())
+            .group("researcher-notifications");
+        if n.content_tier.eq_ignore_ascii_case("full") {
+            notif = notif.urgency(rune_notify::Urgency::Normal);
+        } else {
+            notif = notif.urgency(rune_notify::Urgency::Low);
+        }
+        let _ = rune_notify::post(&notif);
+    }
+
+    pub fn request_notification_permission(&mut self) {
+        if self.notification_permission == PermissionState::Requesting {
+            return;
+        }
+        if self.notification_permission == PermissionState::Denied {
+            self.open_notification_settings();
+            return;
+        }
+        if self.notification_permission == PermissionState::Unavailable {
+            self.toast("Notifications are unavailable on this device", ToastKind::Info);
+            return;
+        }
+        self.notification_permission = PermissionState::Requesting;
+        let handle = self.handle.clone();
+        rune_notify::request_permission(move |p| {
+            let state = PermissionState::from_rune(p);
+            let h = handle.clone();
+            h.update(move |s, tx| {
+                s.notification_permission = state;
+                tx.instant();
+            });
+        });
+    }
+
+    pub fn open_notification_settings(&mut self) {
+        if let Err(e) = rune_notify::open_settings() {
+            self.toast(format!("Could not open system settings: {e}"), ToastKind::Error);
+        }
+    }
+
+    pub fn update_badge(&self) {
+        let _ = rune_notify::set_badge(self.unread_count() as u32);
+    }
+
+    pub fn mark_notification_read(&mut self, id: &str) {
+        if self.read_notification_ids.insert(id.to_string()) {
+            let _ = rune_notify::remove(&[&format!("researcher-{id}")]);
+            self.persist();
+            self.update_badge();
+        }
+    }
+
+    pub fn mark_all_notifications_read(&mut self) {
+        let mut changed = false;
+        for n in &self.notifications {
+            if n.unread && self.read_notification_ids.insert(n.id.clone()) {
+                changed = true;
+            }
+        }
+        if changed {
+            let _ = rune_notify::remove_group("researcher-notifications");
+            self.persist();
+            self.update_badge();
+            self.toast("All notifications marked read", ToastKind::Success);
+        }
+    }
+
+    pub fn is_notification_unread(&self, n: &Notification) -> bool {
+        n.unread && !self.read_notification_ids.contains(&n.id)
+    }
+
+    pub fn unread_count(&self) -> usize {
+        self.notifications.iter().filter(|n| self.is_notification_unread(n)).count()
+    }
+
+    pub fn needs_action_count(&self) -> usize {
+        self.reports.iter().filter(|r| r.needs_action()).count()
+    }
+
+    pub fn open_count(&self) -> usize {
+        self.reports.iter().filter(|r| r.is_open()).count()
+    }
+
+    pub fn total_earnings(&self) -> f64 {
+        self.earnings.iter().map(|e| e.amount).sum()
+    }
+
+    pub fn total_payouts(&self) -> f64 {
+        self.payouts.iter().map(|p| p.amount).sum()
+    }
+
+    pub fn report_detail_stale(&self, id: &str) -> bool {
+        self.report_fetched_at
+            .get(id)
+            .map(|t| now_unix().saturating_sub(*t) > 50 * 60)
+            .unwrap_or(false)
+    }
+
+    pub fn program_detail_stale(&self, handle: &str) -> bool {
+        self.program_fetched_at
+            .get(handle)
+            .map(|t| now_unix().saturating_sub(*t) > 50 * 60)
+            .unwrap_or(false)
+    }
+
+    pub fn report_by_id(&self, id: &str) -> Option<&ReportSummary> {
+        self.reports.iter().find(|r| r.id == id)
+    }
+
+    pub fn program_by_handle(&self, handle: &str) -> Option<&ProgramSummary> {
+        self.programs.iter().find(|p| p.handle == handle)
+    }
+
+    pub fn filtered_reports(&self) -> Vec<ReportSummary> {
+        let q = self.inbox_query.text.trim().to_lowercase();
+        let mut list: Vec<ReportSummary> = self
+            .reports
+            .iter()
+            .filter(|r| match self.inbox_filter {
+                InboxFilter::All => true,
+                InboxFilter::NeedsAction => r.needs_action(),
+                InboxFilter::Resolved => r.is_resolved(),
+            })
+            .filter(|r| {
+                q.is_empty()
+                    || r.title.to_lowercase().contains(&q)
+                    || r.program_label().to_lowercase().contains(&q)
+                    || r.id.contains(&q)
+                    || r.weakness_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+        match self.inbox_sort {
+            InboxSort::Recent => list.sort_by(|a, b| {
+                parse_timestamp(b.activity_at().unwrap_or(""))
+                    .unwrap_or(0)
+                    .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
+            }),
+            InboxSort::Submitted => list.sort_by(|a, b| {
+                parse_timestamp(b.submitted_at.as_deref().unwrap_or(""))
+                    .unwrap_or(0)
+                    .cmp(&parse_timestamp(a.submitted_at.as_deref().unwrap_or("")).unwrap_or(0))
+            }),
+            InboxSort::Bounty => list.sort_by(|a, b| {
+                b.bounty_amount
+                    .unwrap_or(0.0)
+                    .partial_cmp(&a.bounty_amount.unwrap_or(0.0))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }),
+        }
+        list
+    }
+
+    pub fn filtered_programs(&self) -> Vec<ProgramSummary> {
+        let q = self.program_query.text.trim().to_lowercase();
+        let mut list: Vec<ProgramSummary> = self
+            .programs
+            .iter()
+            .filter(|p| match self.program_filter {
+                ProgramFilter::All => true,
+                ProgramFilter::Bounties => p.offers_bounties,
+                ProgramFilter::Bookmarked => p.bookmarked,
+                ProgramFilter::Gateway => p.gateway,
+            })
+            .filter(|p| {
+                q.is_empty()
+                    || p.display_name().to_lowercase().contains(&q)
+                    || p.handle.to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+        list.sort_by(|a, b| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()));
+        list
+    }
+
+    pub fn filtered_notifications(&self) -> Vec<Notification> {
+        let mut list: Vec<Notification> = self
+            .notifications
+            .iter()
+            .filter(|n| match self.notification_filter {
+                NotificationFilter::All => true,
+                NotificationFilter::Unread => self.is_notification_unread(n),
+            })
+            .cloned()
+            .collect();
+        list.sort_by(|a, b| {
+            parse_timestamp(b.created_at.as_deref().unwrap_or(""))
+                .unwrap_or(0)
+                .cmp(&parse_timestamp(a.created_at.as_deref().unwrap_or("")).unwrap_or(0))
+        });
+        list
+    }
+
+    pub fn search_reports(&self, query: &str) -> Vec<ReportSummary> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let mut list: Vec<ReportSummary> = self
+            .reports
+            .iter()
+            .filter(|r| {
+                r.title.to_lowercase().contains(&q)
+                    || r.program_label().to_lowercase().contains(&q)
+                    || r.id.contains(&q)
+                    || r.weakness_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || r.vulnerability_information.as_deref().unwrap_or("").to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+        list.sort_by(|a, b| {
+            parse_timestamp(b.activity_at().unwrap_or(""))
+                .unwrap_or(0)
+                .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
+        });
+        list
+    }
+
+    pub fn search_programs(&self, query: &str) -> Vec<ProgramSummary> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let mut list: Vec<ProgramSummary> = self
+            .programs
+            .iter()
+            .filter(|p| {
+                p.display_name().to_lowercase().contains(&q)
+                    || p.handle.to_lowercase().contains(&q)
+                    || p.policy.as_deref().unwrap_or("").to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+        list.sort_by(|a, b| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()));
+        list
+    }
+
+    pub fn search_scopes(&self, query: &str) -> Vec<(String, StructuredScope)> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (handle, extras) in &self.program_extras {
+            for s in &extras.structured_scopes {
+                if s.asset_identifier.to_lowercase().contains(&q)
+                    || s.asset_type.to_lowercase().contains(&q)
+                    || s.instruction.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                {
+                    out.push((handle.clone(), s.clone()));
+                }
+            }
+        }
+        for (handle, detail) in &self.program_details {
+            for s in &detail.structured_scopes {
+                if s.asset_identifier.to_lowercase().contains(&q)
+                    || s.asset_type.to_lowercase().contains(&q)
+                    || s.instruction.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                {
+                    let key = if s.id.is_empty() {
+                        format!("{}:{}", s.asset_type, s.asset_identifier)
+                    } else {
+                        s.id.clone()
+                    };
+                    if !out.iter().any(|(h, x)| {
+                        let xkey = if x.id.is_empty() {
+                            format!("{}:{}", x.asset_type, x.asset_identifier)
+                        } else {
+                            x.id.clone()
+                        };
+                        h == handle && xkey == key
+                    }) {
+                        out.push((handle.clone(), s.clone()));
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.asset_identifier.cmp(&b.1.asset_identifier))
+                .then_with(|| a.1.id.cmp(&b.1.id))
+        });
+        out
+    }
+
+    pub fn persist(&self) {
+        let data = CacheData {
+            profile: self.profile.clone(),
+            reports: self.reports.clone(),
+            programs: self.programs.clone(),
+            notifications: self.notifications.clone(),
+            balance: self.balance,
+            earnings: self.earnings.clone(),
+            payouts: self.payouts.clone(),
+            invitations: self.invitations.clone(),
+            hacktivity: self.hacktivity.clone(),
+            intents: self.intents.clone(),
+            read_notification_ids: self.read_notification_ids.iter().cloned().collect(),
+            seen_notification_ids: self.seen_notification_ids.iter().cloned().collect(),
+            last_sync: self.last_sync,
+            username: self.username.clone(),
+        };
+        let _ = cache_worker().send(CacheCommand::Save(data));
+    }
+
+    pub fn apply_cache(&mut self, data: CacheData) {
+        self.profile = data.profile;
+        self.reports = data.reports;
+        self.programs = data.programs;
+        self.notifications = data.notifications;
+        self.balance = data.balance;
+        self.earnings = data.earnings;
+        self.payouts = data.payouts;
+        self.invitations = data.invitations;
+        self.hacktivity = data.hacktivity;
+        self.intents = data.intents;
+        self.read_notification_ids = data.read_notification_ids.into_iter().collect();
+        self.seen_notification_ids = data.seen_notification_ids.into_iter().collect();
+        self.last_sync = data.last_sync;
+        self.username = data.username;
+        self.notifications_seeded = !self.notifications.is_empty();
+    }
+
+    pub fn toast(&mut self, message: impl Into<String>, kind: ToastKind) {
+        self.toast = Some(Toast { message: message.into(), kind });
+        self.toast_until = now_unix() + 3;
+    }
+
+    pub fn clear_cache(&mut self) {
+        let _ = rune_notify::remove_group("researcher-notifications");
+        self.update_badge();
+        self.profile = None;
+        self.reports.clear();
+        self.programs.clear();
+        self.notifications.clear();
+        self.balance = None;
+        self.earnings.clear();
+        self.payouts.clear();
+        self.invitations.clear();
+        self.hacktivity.clear();
+        self.intents.clear();
+        self.report_details.clear();
+        self.report_fetched_at.clear();
+        self.program_details.clear();
+        self.program_fetched_at.clear();
+        self.program_extras.clear();
+        self.program_extras_loading.clear();
+        self.read_notification_ids.clear();
+        self.seen_notification_ids.clear();
+        self.last_sync = None;
+        self.notifications_seeded = false;
+        self.report_errors.clear();
+        self.program_errors.clear();
+        self.sync_error = None;
+        let (ack_tx, ack_rx) = mpsc::channel();
+        let cleared = if cache_worker().send(CacheCommand::Clear(Some(ack_tx))).is_ok() {
+            ack_rx.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err("Timed out clearing cache".to_string()))
+        } else {
+            Err("Cache worker unavailable".to_string())
+        };
+        match cleared {
+            Ok(()) => {
+                self.toast("Local cache cleared", ToastKind::Success);
+                if self.connected {
+                    self.start_sync();
+                }
+            }
+            Err(e) => self.toast(format!("Could not clear cache: {e}"), ToastKind::Error),
+        }
+    }
+
+    fn persist_settings(&mut self) {
+        if let Err(e) = storage::save_settings(&self.settings) {
+            self.toast(format!("Could not save settings: {e}"), ToastKind::Error);
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: &str, tx: &mut Tx) {
+        self.settings.theme = theme.to_string();
+        self.persist_settings();
+        apply_chrome(tx, theme);
+    }
+
+    pub fn apply_capture_block(&mut self) {
+        let on = self.settings.capture_block;
+        if let Ok(guard) = self.window.lock() {
+            if let Some(w) = guard.as_ref() {
+                w.set_exclude_from_capture(on);
+                self.capture_applied = Some(on);
+            }
+        }
+    }
+
+    pub fn set_capture_block(&mut self, on: bool) {
+        self.settings.capture_block = on;
+        self.persist_settings();
+        self.apply_capture_block();
+    }
+
+    pub fn set_notifications_enabled(&mut self, on: bool) {
+        self.settings.notifications_enabled = on;
+        self.persist_settings();
+        if on && !self.notification_permission.allowed() {
+            self.request_notification_permission();
+        }
+        if !on {
+            let _ = rune_notify::remove_group("researcher-notifications");
+        }
+    }
+
+    pub fn set_lock_enabled(&mut self, on: bool, tx: &mut Tx) {
+        if !on {
+            self.settings.lock_enabled = false;
+            self.persist_settings();
+            self.locked = false;
+            self.privacy_cover = false;
+            self.lock_error = None;
+            self.lock_pending = false;
+            self.lock_unavailable = false;
+            return;
+        }
+        if self.settings.lock_enabled || self.lock_pending {
+            return;
+        }
+        self.lock_pending = true;
+        self.lock_error = None;
+        let options = UserPresenceOptions::new("Enable app lock");
+        tx.request_user_presence(options, |s: &mut State, result, tx| {
+            s.lock_pending = false;
+            match result {
+                Ok(()) => {
+                    s.settings.lock_enabled = true;
+                    s.persist_settings();
+                    s.locked = false;
+                    s.privacy_cover = false;
+                    s.lock_error = None;
+                    s.lock_unavailable = false;
+                    s.toast("App lock enabled", ToastKind::Success);
+                }
+                Err(e) => {
+                    s.settings.lock_enabled = false;
+                    s.persist_settings();
+                    s.lock_error = Some(presence_error_message(&e));
+                    s.toast(presence_error_message(&e), ToastKind::Error);
+                }
+            }
+            tx.instant();
+        });
+    }
+
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.settings.reduce_motion = on;
+        self.persist_settings();
+    }
+
+    pub fn set_compact(&mut self, on: bool) {
+        self.settings.compact = on;
+        self.persist_settings();
+    }
+
+    pub fn set_poll_seconds(&mut self, secs: u64, tx: &mut Tx) {
+        self.settings.poll_seconds = secs.clamp(15, 300);
+        self.persist_settings();
+        self.next_poll_at = now_unix() + self.poll_seconds();
+        tx.wake_after(Duration::from_secs(self.poll_seconds()));
+        tx.instant();
+    }
+
+    pub fn lock_now(&mut self) {
+        if self.settings.lock_enabled {
+            self.locked = true;
+            self.privacy_cover = true;
+            self.lock_error = None;
+            self.lock_unavailable = false;
+        } else {
+            self.toast("Enable app lock in Settings first", ToastKind::Info);
+        }
+    }
+
+    pub fn request_unlock(&mut self, tx: &mut Tx) {
+        if !self.locked || self.lock_pending {
+            return;
+        }
+        self.lock_pending = true;
+        self.lock_error = None;
+        let options = UserPresenceOptions::new("Unlock HackerOne");
+        tx.request_user_presence(options, |s: &mut State, result, tx| {
+            s.lock_pending = false;
+            match result {
+                Ok(()) => {
+                    s.locked = false;
+                    s.privacy_cover = false;
+                    s.lock_error = None;
+                    s.lock_unavailable = false;
+                    s.apply_pending_route(tx);
+                }
+                Err(e) => {
+                    if matches!(e, UserPresenceError::Unavailable | UserPresenceError::NotEnrolled) {
+                        s.lock_unavailable = true;
+                    }
+                    s.lock_error = Some(presence_error_message(&e));
+                }
+            }
+            tx.instant();
+        });
+    }
+
+    pub fn disable_lock_and_unlock(&mut self, tx: &mut Tx) {
+        if !self.lock_unavailable {
+            return;
+        }
+        self.settings.lock_enabled = false;
+        self.persist_settings();
+        self.locked = false;
+        self.privacy_cover = false;
+        self.lock_error = None;
+        self.lock_unavailable = false;
+        self.toast("App lock disabled", ToastKind::Info);
+        self.apply_pending_route(tx);
+        tx.instant();
+    }
+
+    pub fn copy_text(&mut self, tx: &mut Tx, text: &str, label: &str) {
+        tx.copy(text);
+        self.toast(format!("{label} copied"), ToastKind::Success);
+    }
+
+    pub fn open_external(&mut self, tx: &mut Tx, url: &str) {
+        if tx.open_url(url).is_err() {
+            self.toast("Could not open link", ToastKind::Error);
+        }
+    }
+
+    pub fn on_visibility(&mut self, visible: bool) {
+        if visible {
+            self.privacy_cover = false;
+            if self.connected && !self.syncing && !self.auth_expired {
+                let stale = self
+                    .last_sync
+                    .map(|t| now_unix().saturating_sub(t) > 60)
+                    .unwrap_or(true);
+                if stale {
+                    self.start_sync();
+                }
+            }
+        } else {
+            self.privacy_cover = true;
+            if self.settings.lock_enabled {
+                self.locked = true;
+            }
+        }
+    }
+
+    pub fn on_focus(&mut self, focused: bool) {
+        if focused {
+            self.privacy_cover = false;
+        } else {
+            self.privacy_cover = true;
+            if self.settings.lock_enabled {
+                self.locked = true;
+            }
+        }
+    }
+
+    pub fn on_network_change(&mut self, status: NetworkStatus) {
+        self.online = status.online;
+        if status.online && self.connected && !self.syncing && !self.auth_expired {
+            let stale = self
+                .last_sync
+                .map(|t| now_unix().saturating_sub(t) > 60)
+                .unwrap_or(true);
+            if stale {
+                self.start_sync();
+            }
+        }
+    }
+
+    pub fn poll(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        while let Ok((route, id)) = self.click_rx.try_recv() {
+            rune_notify::bring_to_front();
+            self.handle_notification_click(&route, &id);
+            changed = true;
+        }
+        if self.capture_applied != Some(self.settings.capture_block) {
+            self.apply_capture_block();
+        }
+        let now = now_unix();
+        if self.toast.is_some() && now >= self.toast_until {
+            self.toast = None;
+            changed = true;
+        }
+        if self.connected && !self.syncing && !self.auth_expired && now >= self.next_poll_at {
+            self.start_sync();
+            self.next_poll_at = now + self.poll_seconds();
+            changed = true;
+        }
+        let mut deadline: Option<u64> = None;
+        if self.connected && !self.auth_expired {
+            deadline = Some(self.next_poll_at.max(now + 1));
+        }
+        if self.toast.is_some() {
+            deadline = Some(deadline.map_or(self.toast_until, |d| d.min(self.toast_until)));
+        }
+        if let Some(d) = deadline {
+            let secs = d.saturating_sub(now).max(1);
+            tx.wake_after(Duration::from_secs(secs));
+        }
+        changed
+    }
+
+    pub fn on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.locked || self.privacy_cover || self.booting {
+            return false;
+        }
+        if matches!(ev.key, Key::Escape) {
+            if self.sheet.is_some() || self.can_go_back() {
+                self.go_back();
+                tx.instant();
+                return true;
+            }
+            return false;
+        }
+        if self.sheet.is_some() {
+            return false;
+        }
+        if self.connected {
+            if ev.is_command('r') {
+                if !self.syncing {
+                    self.start_sync();
+                    self.toast("Refreshing…", ToastKind::Info);
+                }
+                tx.instant();
+                return true;
+            }
+            if ev.is_command('f') {
+                self.open_search();
+                tx.instant();
+                return true;
+            }
+            if ev.is_command(',') {
+                self.open_settings();
+                tx.instant();
+                return true;
+            }
+        }
+        false
+    }
+}
+
+pub fn setup(s: &mut State, waker: Waker) {
+    s.setup(waker);
+}
+
+pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
+    s.on_visibility(visible);
+    tx.instant();
+}
+
+pub fn on_focus(s: &mut State, focused: bool, tx: &mut Tx) {
+    s.on_focus(focused);
+    tx.instant();
+}
+
+pub fn on_network_change(s: &mut State, status: NetworkStatus, tx: &mut Tx) {
+    s.on_network_change(status);
+    tx.instant();
+}
+
+pub fn on_open_url(s: &mut State, url: &str, tx: &mut Tx) {
+    s.handle_url(url);
+    tx.instant();
+}
+
+pub fn on_back_gesture(s: &mut State, ev: BackGestureEvent, tx: &mut Tx) -> bool {
+    if s.locked || s.privacy_cover || s.booting {
+        return false;
+    }
+    match ev {
+        BackGestureEvent::Started { .. } | BackGestureEvent::Progressed { .. } => s.can_go_back(),
+        BackGestureEvent::Cancelled => true,
+        BackGestureEvent::Committed => {
+            let handled = s.go_back();
+            if handled {
+                tx.instant();
+            }
+            handled
+        }
+    }
+}
+
+pub fn poll(s: &mut State, _secs: f64, tx: &mut Tx) -> bool {
+    s.poll(tx)
+}
+
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.on_key(ev, tx)
+}
+
+fn apply_chrome(tx: &mut Tx, theme: &str) {
+    let scheme = match theme {
+        "light" => ColorScheme::Light,
+        "system" => ColorScheme::System,
+        _ => ColorScheme::Dark,
+    };
+    let style = match theme {
+        "light" => StatusBarStyle::Dark,
+        "system" => StatusBarStyle::Auto,
+        _ => StatusBarStyle::Light,
+    };
+    tx.set_color_scheme(scheme);
+    tx.set_system_chrome(SystemChrome::new().status_bar_style(style));
+}
+
+enum CacheCommand {
+    Save(CacheData),
+    Wipe(Sender<Result<(), String>>),
+    Clear(Option<Sender<Result<(), String>>>),
+}
+
+fn cache_worker() -> &'static Sender<CacheCommand> {
+    static TX: OnceLock<Sender<CacheCommand>> = OnceLock::new();
+    TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<CacheCommand>();
+        let _ = std::thread::Builder::new()
+            .name("researcher-cache".to_string())
+            .spawn(move || {
+                while let Ok(cmd) = rx.recv() {
+                    match cmd {
+                        CacheCommand::Save(data) => {
+                            let _ = storage::save_cache(&data);
+                        }
+                        CacheCommand::Wipe(ack) => {
+                            let result = storage::wipe_local_data();
+                            let _ = ack.send(result);
+                        }
+                        CacheCommand::Clear(ack) => {
+                            let result = storage::clear_cache();
+                            if let Some(ack) = ack {
+                                let _ = ack.send(result);
+                            }
+                        }
+                    }
+                }
+            });
+        tx
+    })
+}
+
+fn presence_error_message(e: &UserPresenceError) -> String {
+    match e {
+        UserPresenceError::Unavailable => "Device authentication is not available on this device.".to_string(),
+        UserPresenceError::NotEnrolled => "Set up a device lock or biometric first.".to_string(),
+        UserPresenceError::Cancelled => "Authentication was cancelled.".to_string(),
+        UserPresenceError::LockedOut => "Too many attempts. Try again later.".to_string(),
+        UserPresenceError::Failed(_) => "Authentication failed. Try again.".to_string(),
+        _ => "Authentication failed. Try again.".to_string(),
+    }
+}

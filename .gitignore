@@ -1,0 +1,16 @@
+/target
+/preview.png
+/preview*.png
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+.env
+.env.*
+local.properties
+.idea/
+.vscode/
+.DS_Store
+*.log
+*.tmp
