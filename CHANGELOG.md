@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Planned for the next release; not yet published.
+
+### Added
+
+- Download website at [hackerone-app.vercel.app](https://hackerone-app.vercel.app) for release downloads, checksums, and release notes.
+- In-app update checker that reads `latest.json` from the website on launch and from **Settings → About**, shows the release notes when a newer version is available, and opens the matching download or GitHub release page.
+- Release pipeline (`scripts/release.sh`) for repeatable Android and Linux builds, APK signature and 16 KB alignment checks, checksummed GitHub releases, and `site/latest.json` updates.
+
 ## 0.2.1 — 2026-12-28
 
 ### Changed

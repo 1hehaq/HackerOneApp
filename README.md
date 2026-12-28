@@ -153,6 +153,23 @@ Android resources in `res/` provide the adaptive Dither Void H1 launcher icon: t
 
 Rune supports iOS, but this project has not been built for iOS on Linux. Use a macOS machine with Xcode and follow Rune's iOS documentation. iOS screen-capture exclusion is not supported by Rune; the app-switcher privacy cover still applies. App lock uses Rune's user-presence API, which is Android-only in the pinned Rune revision; desktop and iOS show it as unavailable.
 
+## Download and updates
+
+- **Website:** [hackerone-app.vercel.app](https://hackerone-app.vercel.app) — downloads, release notes, and checksums.
+- **GitHub Releases:** [1hehaq/h1app releases](https://github.com/1hehaq/h1app/releases) — versioned Android APKs (`arm64-v8a`, `x86_64`), the Linux `x86_64` desktop binary, and `SHA256SUMS.txt`.
+
+The app checks the website's [`latest.json`](https://hackerone-app.vercel.app/latest.json) for a newer version on launch and from **Settings → About**. When a newer version is available, the update prompt shows the release notes and opens the matching download or the GitHub release page in your browser. The check is read-only, sends no account data, and never installs updates silently.
+
+### Release pipeline
+
+Maintainers publish a release from a clean checkout after bumping the version in `Cargo.toml`, `Cargo.lock`, and `AndroidManifest.xml`:
+
+```sh
+scripts/release.sh 0.3.0 [path/to/notes.md]
+```
+
+The script verifies the clean tree and matching versions, builds the `arm64-v8a` and `x86_64` Android release APKs plus the Linux desktop binary, verifies APK signatures with `apksigner`, `zipalign -c -P 16 4`, and ELF `LOAD` alignment of `2**14`, stages versioned assets with `SHA256SUMS.txt`, creates or updates the GitHub release `v<version>` using the notes file, and updates `site/latest.json` when present. Release signing uses Rune's `RUNE_ANDROID_KEYSTORE` / `RUNE_ANDROID_*` environment variables; the script never stores secrets. It never deploys the website automatically: review and commit `site/latest.json`, then run the printed Vercel command. Use `scripts/release.sh --dry-run <version>` to validate inputs and print the plan without building, uploading, or modifying files.
+
 ## Deep links
 
 HackerOne accepts links in these forms:
