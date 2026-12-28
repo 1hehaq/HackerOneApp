@@ -1,16 +1,15 @@
-use rune::{El, Haptic, col, el, icon, row, text};
+use rune::{El, Haptic, col, el, row, text};
 
-use crate::icons;
 use crate::models::*;
 use crate::state::{ProgramTab, ScopeFilter, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, button, button_icon, card, chip_tab, detail_block, divider, empty_state,
-    error_state, icon_button, info_row, loading_state, markdown_blocks, scroll_body, section_header,
+    ButtonKind, Insets, button, card, chip_tab, detail_block, divider, empty_state, error_state,
+    info_row, link_button, loading_state, markdown_blocks, scroll_body, section_header,
     section_label, status_pill, tag_pill, top_bar,
 };
 
-use super::common::{meta_item, status_banners};
+use super::common::{program_logo, status_banners};
 use super::report::attachment_row;
 
 fn scope_key(s: &StructuredScope) -> String {
@@ -166,7 +165,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
         insets,
         format!("@{handle}"),
         true,
-        Some(icon_button(ui, &icons::ELLIPSIS, "Program actions", move |s, tx| {
+        Some(link_button(ui, "Actions", move |s, tx| {
             s.sheet = Some(Sheet::ProgramActions(handle_owned.clone()));
             tx.haptic(Haptic::Selection);
         })),
@@ -183,79 +182,72 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
 
     if let Some(p) = summary {
         let mut tags = row().w_full().gap(S2).flex_wrap().center_y();
+        let mut has_tags = false;
         if !p.is_open() {
             tags = tags.child(status_pill(ui, "Paused", ui.p.warning));
+            has_tags = true;
         }
         for tag in p.tags() {
             tags = tags.child(tag_pill(ui, &tag));
+            has_tags = true;
         }
         if p.bookmarked {
             tags = tags.child(status_pill(ui, "Bookmarked", ui.accent_text()));
+            has_tags = true;
         }
-        let mut meta = row().w_full().gap(S3).flex_wrap().center_y();
+        let mut meta_parts: Vec<String> = Vec::new();
         if let Some(n) = p.number_of_reports_for_user {
-            meta = meta.child(meta_item(
-                ui,
-                &icons::FILE_TEXT,
-                &format!("{n} report{}", if n == 1 { "" } else { "s" }),
-            ));
+            meta_parts.push(format!("{n} report{}", if n == 1 { "" } else { "s" }));
         }
         if let Some(n) = p.number_of_valid_reports_for_user {
-            meta = meta.child(meta_item(ui, &icons::BADGE_CHECK, &format!("{n} valid")));
+            meta_parts.push(format!("{n} valid"));
         }
         if let Some(amount) = p.bounty_earned_for_user {
-            meta = meta.child(meta_item(
-                ui,
-                &icons::DOLLAR_SIGN,
-                &format_money(amount, p.currency.as_deref().unwrap_or("USD")),
-            ));
+            meta_parts.push(format_money(amount, p.currency.as_deref().unwrap_or("USD")));
         }
         if let Some(started) = &p.started_accepting_at {
-            meta = meta.child(meta_item(ui, &icons::CALENDAR, &format!("Since {}", format_date(Some(started)))));
+            meta_parts.push(format!("Since {}", format_date(Some(started))));
         }
-        content = content.child(
-            col()
-                .w_full()
-                .gap(S3)
-                .child(
-                    row()
-                        .w_full()
-                        .center_y()
-                        .gap(S3)
-                        .child(
-                            el()
-                                .size(48.0, 48.0)
-                                .radius(R_LG)
-                                .fill(ui.p.surface2)
-                                .center()
-                                .child(
-                                    text(p.initials())
-                                        .font(ui.ty.card_title())
-                                        .color(ui.p.text),
-                                ),
-                        )
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(2.0)
-                                .child(
-                                    text(p.display_name())
-                                        .font(ui.ty.title())
-                                        .color(ui.p.text)
-                                        .wrap(),
-                                )
-                                .child(
-                                    text(format!("@{}", p.handle))
-                                        .font(ui.ty.mono_small())
-                                        .color(ui.text3())
-                                        .truncate(),
-                                ),
-                        ),
-                )
-                .child(tags)
-                .child(meta),
-        );
+        let mut header = col()
+            .w_full()
+            .gap(S3)
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(S3)
+                    .child(program_logo(ui, s, p, 44.0))
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text(p.display_name())
+                                    .font(ui.ty.title())
+                                    .color(ui.p.text)
+                                    .wrap(),
+                            )
+                            .child(
+                                text(format!("@{}", p.handle))
+                                    .font(ui.ty.mono_small())
+                                    .color(ui.text3())
+                                    .truncate(),
+                            ),
+                    ),
+            );
+        if has_tags {
+            header = header.child(tags);
+        }
+        if !meta_parts.is_empty() {
+            header = header.child(
+                text(meta_parts.join(" · "))
+                    .font(ui.ty.caption())
+                    .color(ui.text2())
+                    .wrap(),
+            );
+        }
+        content = content.child(header);
     }
 
     if let Some(d) = detail {
@@ -327,15 +319,20 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                     .clone()
                     .filter(|s| !s.trim().is_empty())
                     .or_else(|| d.summary.policy.clone().filter(|s| !s.trim().is_empty()));
-                let mut overview = col()
-                    .w_full()
-                    .gap(S3)
-                    .child(section_label(ui, "About"));
+                let intro_has_heading = intro
+                    .as_deref()
+                    .and_then(|v| v.lines().find(|l| !l.trim().is_empty()))
+                    .map(|l| l.trim_start().starts_with('#'))
+                    .unwrap_or(false);
+                let mut overview = col().w_full().gap(S3);
+                if !intro_has_heading {
+                    overview = overview.child(section_label(ui, "About"));
+                }
                 if let Some(intro) = intro {
                     overview = overview.child(markdown_blocks(ui, &intro));
                 } else {
                     overview = overview.child(
-                        text("No introduction provided.")
+                        text("No introduction.")
                             .font(ui.ty.body_small())
                             .color(ui.text2()),
                     );
@@ -351,14 +348,14 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                     let mut ex = col()
                         .w_full()
                         .gap(S2)
-                        .child(section_label(ui, "Platform standard exclusions"));
+                        .child(section_label(ui, "Platform exclusions"));
                     for item in &d.platform_standards_exclusions {
                         ex = ex.child(
                             row()
                                 .w_full()
                                 .gap(S2)
                                 .items_start()
-                                .child(el().size(5.0, 5.0).radius(R_PILL).fill(ui.p.warning).mt(8.0))
+                                .child(el().size(5.0, 5.0).radius(R_MD).fill(ui.p.warning).mt(8.0))
                                 .child(
                                     text(item.clone())
                                         .font(ui.ty.body_small())
@@ -375,14 +372,14 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                     let mut ex = col()
                         .w_full()
                         .gap(S2)
-                        .child(section_label(ui, "Exemplary standard exclusions"));
+                        .child(section_label(ui, "Exemplary exclusions"));
                     for item in &d.exemplary_standards_exclusions {
                         ex = ex.child(
                             row()
                                 .w_full()
                                 .gap(S2)
                                 .items_start()
-                                .child(el().size(5.0, 5.0).radius(R_PILL).fill(ui.p.warning).mt(8.0))
+                                .child(el().size(5.0, 5.0).radius(R_MD).fill(ui.p.warning).mt(8.0))
                                 .child(
                                     text(item.clone())
                                         .font(ui.ty.body_small())
@@ -485,7 +482,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                         col()
                             .w_full()
                             .gap(S2)
-                            .child(section_label(ui, "Program attachments"))
+                            .child(section_label(ui, "Attachments"))
                             .children(d.attachments.iter().map(|a| {
                                 let h = handle.to_string();
                                 attachment_row(ui, a, stale, move |s, tx| {
@@ -503,14 +500,14 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                         .w_full()
                         .gap(S2)
                         .child(
-                            button_icon(ui, &icons::EXTERNAL_LINK, "Open on HackerOne", ButtonKind::Secondary, move |s, tx| {
+                            button(ui, "Open on HackerOne", ButtonKind::Secondary, move |s, tx| {
                                 s.open_external(tx, &format!("https://hackerone.com/{h_link}"));
                                 tx.haptic(Haptic::Selection);
                             })
                             .grow(1.0),
                         )
                         .child(
-                            button_icon(ui, &icons::COPY, "Copy handle", ButtonKind::Ghost, move |s, tx| {
+                            button(ui, "Copy handle", ButtonKind::Ghost, move |s, tx| {
                                 s.copy_text(tx, &h_copy, "Program handle");
                                 tx.haptic(Haptic::Selection);
                             })
@@ -526,9 +523,9 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                             ui,
                             error_state(
                                 ui,
-                                "Couldn't load program details",
+                                "Couldn't load details",
                                 err,
-                                "Scope, rewards, policy, updates, weaknesses, and custom fields are fetched separately.",
+                                "",
                                 Some(button(ui, "Retry", ButtonKind::Primary, move |s, tx| {
                                     s.start_program_extras(&h);
                                     tx.haptic(Haptic::Selection);
@@ -536,10 +533,10 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                             ),
                         ));
                     } else {
-                        content = content.child(card(ui, loading_state(ui, "Loading program details…")));
+                        content = content.child(card(ui, loading_state(ui, "Loading…")));
                     }
                 } else {
-                    content = content.child(card(ui, loading_state(ui, "Loading program details…")));
+                    content = content.child(card(ui, loading_state(ui, "Loading…")));
                 }
             }
             ProgramTab::Scope => {
@@ -585,13 +582,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                 if filtered.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::TARGET,
-                            "No structured scopes",
-                            "No assets match this filter, or the program has not published structured scopes.",
-                            None,
-                        ),
+                        empty_state(ui, "No scopes", "No assets match this filter.", None),
                     ));
                 } else {
                     for sc in &filtered {
@@ -642,13 +633,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                 } else {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::DOLLAR_SIGN,
-                            "No bounty table",
-                            "This program has not published a structured reward table, or does not offer bounties.",
-                            None,
-                        ),
+                        empty_state(ui, "No bounty table", "No structured rewards published.", None),
                     ));
                 }
             }
@@ -693,12 +678,12 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                     body = body.child(flags);
                     if let Some(decl) = &pv.disclosure_declaration {
                         if !decl.trim().is_empty() {
-                            body = body.child(detail_block(ui, "Disclosure declaration", decl));
+                            body = body.child(detail_block(ui, "Disclosure", decl));
                         }
                     }
                     if let Some(created) = &pv.created_at {
                         body = body.child(
-                            text(format!("Policy version {}", format_date(Some(created))))
+                            text(format!("Version {}", format_date(Some(created))))
                                 .font(ui.ty.caption())
                                 .color(ui.text3()),
                         );
@@ -723,25 +708,13 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                     } else {
                         content = content.child(card(
                             ui,
-                            empty_state(
-                                ui,
-                                &icons::BOOK_OPEN,
-                                "No policy available",
-                                "This program has not published a policy through the API.",
-                                None,
-                            ),
+                            empty_state(ui, "No policy", "No policy published.", None),
                         ));
                     }
                 } else {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::BOOK_OPEN,
-                            "No policy available",
-                            "This program has not published a policy through the API.",
-                            None,
-                        ),
+                        empty_state(ui, "No policy", "No policy published.", None),
                     ));
                 }
             }
@@ -750,13 +723,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                 if updates.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::NEWSPAPER,
-                            "No program updates",
-                            "Updates published by this program will appear here.",
-                            None,
-                        ),
+                        empty_state(ui, "No updates", "Program updates will appear here.", None),
                     ));
                 } else {
                     for u in updates {
@@ -794,13 +761,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                 if weaknesses.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::BUG,
-                            "No weaknesses listed",
-                            "Weaknesses accepted by this program will appear here.",
-                            None,
-                        ),
+                        empty_state(ui, "No weaknesses", "Accepted weaknesses will appear here.", None),
                     ));
                 } else {
                     for w in weaknesses {
@@ -842,18 +803,9 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                 if d.has_required_custom_fields {
                     content = content.child(card(
                         ui,
-                        row()
-                            .w_full()
-                            .gap(S2)
-                            .center_y()
-                            .child(icon(&icons::INFO, 16.0).color(ui.p.info))
-                            .child(
-                                text("This program uses required custom fields when you submit a report.")
-                                    .font(ui.ty.caption())
-                                    .color(ui.text2())
-                                    .grow(1.0)
-                                    .wrap(),
-                            ),
+                        text("Required custom fields apply when submitting.")
+                            .font(ui.ty.caption())
+                            .color(ui.text2()),
                     ));
                 }
                 if fields.is_empty() {
@@ -861,12 +813,11 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                         ui,
                         empty_state(
                             ui,
-                            &icons::CLIPBOARD_LIST,
                             "No custom fields",
                             if d.has_required_custom_fields {
-                                "This program uses custom fields, but their definitions were not published through the API."
+                                "Definitions not published."
                             } else {
-                                "This program does not require extra fields when submitting."
+                                "No extra fields required."
                             },
                             None,
                         ),
@@ -959,10 +910,9 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                 .w_full()
                 .gap(S3)
                 .child(
-                    text("Program details aren't loaded yet.")
+                    text("Details not loaded yet.")
                         .font(ui.ty.body_small())
-                        .color(ui.text2())
-                        .wrap(),
+                        .color(ui.text2()),
                 )
                 .child(button(ui, "Load program", ButtonKind::Primary, move |s, tx| {
                     s.start_program_detail(&h);
@@ -971,23 +921,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
         ));
     }
 
-    content = content.child(
-        row()
-            .w_full()
-            .center_y()
-            .gap(S2)
-            .child(icon(&icons::INFO, 14.0).color(ui.text3()))
-            .child(
-                text("Program data from the HackerOne API. Always confirm current policy and scope on HackerOne before testing.")
-                    .font(ui.ty.caption())
-                    .color(ui.text3())
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .wrap(),
-            ),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }

@@ -1,42 +1,26 @@
-use rune::{Align, Color, El, Haptic, ScrollSpec, col, el, icon, row, text};
+use rune::{Color, El, Haptic, ScrollSpec, col, el, icon, row, text};
 
 use crate::icons;
 use crate::state::{OnboardingStep, Screen, State};
 use crate::theme::*;
 use crate::ui::Insets;
 
-fn privacy_point(ui: &Ui, ic: &'static rune::Icon, title: &str, body: &str) -> El {
-    row()
-        .w_full()
-        .gap(S3)
-        .items_start()
-        .child(icon(ic, 18.0).color(Color::WHITE))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(title).font(ui.ty.card_title()).color(Color::WHITE))
-                .child(text(body).font(ui.ty.caption()).color(Color::WHITE.alpha(0.8)).wrap()),
-        )
-}
-
 fn dither_layer(s: &State, width: f32, height: f32) -> Option<El> {
     s.dither.as_ref().map(|img| {
         el()
             .key("onboarding-dither")
-            .absolute(width - 390.0, height - 844.0)
-            .w(390.0)
-            .h(844.0)
+            .absolute(0.0, 0.0)
+            .w(width)
+            .h(height)
             .pixels(img.pixels())
             .a11y_hidden()
     })
 }
 
 fn welcome(s: &State, ui: &Ui, insets: Insets, width: f32, height: f32) -> El {
-    let blue = Color::srgb(0x0B1BFF);
+    let void = Color::srgb(0x050505);
     let white = Color::WHITE;
-    let mut root = el().w_full().h_full().fill(blue);
+    let mut root = el().w_full().h_full().fill(void);
     if let Some(layer) = dither_layer(s, width, height) {
         root = root.child(layer);
     }
@@ -50,13 +34,13 @@ fn welcome(s: &State, ui: &Ui, insets: Insets, width: f32, height: f32) -> El {
         .w_full()
         .max_w(320.0)
         .h(52.0)
-        .radius(R_PILL)
+        .radius(R_MD)
         .center()
         .fill(white)
-        .hover_fill(Color::srgb(0xE8EBFF))
-        .press_fill(Color::srgb(0xD6DBFF))
-        .press_scale(0.97)
-        .hit_slop(ui.slop(4.0))
+        .hover_fill(Color::srgb(0xE6E6E6))
+        .press_fill(Color::srgb(0xCCCCCC))
+        .press_scale(0.98)
+        .hit_slop(ui.slop(2.0))
         .focusable(true)
         .role("button")
         .label("Get started")
@@ -64,17 +48,7 @@ fn welcome(s: &State, ui: &Ui, insets: Insets, width: f32, height: f32) -> El {
             s.screen = Screen::Onboarding(OnboardingStep::Privacy);
             tx.haptic(Haptic::Selection);
         })
-        .child(text("Get started").font(ui.ty.button()).color(blue));
-    let fine = col()
-        .fill(blue)
-        .px(S3)
-        .py(S1)
-        .radius(R_PILL)
-        .child(
-            text("Unofficial client")
-                .font(ui.ty.mono_small())
-                .color(Color::WHITE.alpha(0.85)),
-        );
+        .child(text("Get started").font(ui.ty.button()).color(void));
     root.child(
         col()
             .w_full()
@@ -88,9 +62,7 @@ fn welcome(s: &State, ui: &Ui, insets: Insets, width: f32, height: f32) -> El {
             .child(el().h(150.0))
             .child(mark)
             .child(el().grow(1.0))
-            .child(primary)
-            .child(el().h(20.0))
-            .child(fine),
+            .child(primary),
     )
 }
 
@@ -106,78 +78,56 @@ pub fn onboarding(
         return welcome(s, ui, insets, width, height);
     }
 
-    let blue = Color::srgb(0x0B1BFF);
+    let void = Color::srgb(0x050505);
     let white = Color::WHITE;
-    let mut root = el().w_full().h_full().fill(blue);
+    let mut root = el().w_full().h_full().fill(void);
     if let Some(layer) = dither_layer(s, width, height) {
         root = root.child(layer);
     }
 
     let brand = row()
         .w_full()
-        .h(24.0)
+        .h(28.0)
         .items_center()
-        .child(icon(&icons::HACKERONE_WORDMARK, 124.0).color(white));
+        .child(icon(&icons::HACKERONE_WORDMARK, 132.0).color(white));
+
+    let mut points = col()
+        .w_full()
+        .fill(ui.p.surface)
+        .radius(R_LG)
+        .border(1.0, ui.border())
+        .clip_rounded(R_LG);
+    let lines = [
+        "Token stays in your keychain.",
+        "Cache encrypted on device.",
+        "Direct to HackerOne.",
+        "Screens protected.",
+    ];
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            points = points.child(el().w_full().h(1.0).fill(ui.border()));
+        }
+        points = points.child(
+            row()
+                .w_full()
+                .px(S4)
+                .py(S3)
+                .child(text(*line).font(ui.ty.body_small()).color(ui.p.text).wrap()),
+        );
+    }
 
     let content = col()
         .w_full()
         .gap(S5)
-        .child(
-            el()
-                .size(64.0, 64.0)
-                .radius(R_XL)
-                .fill(Color::WHITE.alpha(0.14))
-                .center()
-                .child(icon(&icons::FINGERPRINT, 30.0).color(white)),
-        )
         .child(
             text("Private by design.")
                 .font(ui.ty.display())
                 .color(white)
                 .wrap(),
         )
-        .child(
-            text("Connect directly to HackerOne with your API token. There is no developer server in the middle.")
-                .font(ui.ty.body())
-                .color(Color::WHITE.alpha(0.85))
-                .wrap(),
-        )
-        .child(
-            col()
-                .w_full()
-                .fill(Color::srgb(0x0814CC))
-                .radius(R_LG)
-                .border(1.0, Color::WHITE.alpha(0.25))
-                .clip_rounded(R_LG)
-                .padding(S3)
-                .gap(S3)
-                .child(privacy_point(
-                    ui,
-                    &icons::KEY_ROUND,
-                    "Token in the OS credential store",
-                    "Your token is kept in the platform keychain, never in plain preferences or logs.",
-                ))
-                .child(privacy_point(
-                    ui,
-                    &icons::MEMORY_STICK,
-                    "Encrypted local cache",
-                    "Cached reports and profile data are encrypted at rest with a device-bound key.",
-                ))
-                .child(privacy_point(
-                    ui,
-                    &icons::SERVER,
-                    "No middleman backend",
-                    "Requests go straight from this device to api.hackerone.com over HTTPS.",
-                ))
-                .child(privacy_point(
-                    ui,
-                    &icons::EYE_OFF,
-                    "Screens protected",
-                    "App-switcher privacy cover, optional device lock, and capture blocking on Android.",
-                )),
-        )
-        .child(
-            col()
+        .child(points);
+
+    let actions = col()
                 .w_full()
                 .gap(S2)
                 .child(
@@ -185,13 +135,13 @@ pub fn onboarding(
                         .key("btn-connect-api-token")
                         .w_full()
                         .h(52.0)
-                        .radius(R_PILL)
+                        .radius(R_MD)
                         .center()
                         .fill(white)
-                        .hover_fill(Color::srgb(0xE8EBFF))
-                        .press_fill(Color::srgb(0xD6DBFF))
-                        .press_scale(0.97)
-                        .hit_slop(ui.slop(4.0))
+                        .hover_fill(Color::srgb(0xE6E6E6))
+                        .press_fill(Color::srgb(0xCCCCCC))
+                        .press_scale(0.98)
+                        .hit_slop(ui.slop(2.0))
                         .focusable(true)
                         .role("button")
                         .label("Connect API token")
@@ -199,20 +149,20 @@ pub fn onboarding(
                             s.open_connect_onboarding();
                             tx.haptic(Haptic::Selection);
                         })
-                        .child(text("Connect API token").font(ui.ty.button()).color(blue)),
+                        .child(text("Connect API token").font(ui.ty.button()).color(void)),
                 )
                 .child(
                     row()
                         .key("btn-back")
                         .w_full()
                         .h(44.0)
-                        .radius(R_PILL)
+                        .radius(R_MD)
                         .center()
-                        .fill(blue)
-                        .hover_fill(Color::WHITE.alpha(0.12))
-                        .press_fill(Color::WHITE.alpha(0.2))
-                        .press_scale(0.97)
-                        .hit_slop(ui.slop(4.0))
+                        .fill(Color::TRANSPARENT)
+                        .hover_fill(Color::WHITE.alpha(0.10))
+                        .press_fill(Color::WHITE.alpha(0.18))
+                        .press_scale(0.98)
+                        .hit_slop(ui.slop(2.0))
                         .focusable(true)
                         .role("button")
                         .label("Back")
@@ -221,8 +171,7 @@ pub fn onboarding(
                             tx.haptic(Haptic::Selection);
                         })
                         .child(text("Back").font(ui.ty.button()).color(Color::WHITE.alpha(0.9))),
-                ),
-        );
+                );
 
     root.child(
         col()
@@ -230,46 +179,19 @@ pub fn onboarding(
             .h_full()
             .pt(insets.top + S4)
             .pb(insets.bottom + S4)
+            .pr(insets.right + S5)
+            .pl(insets.left + S5)
             .gap(S4)
+            .child(brand)
             .child(
                 col()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    .pr(insets.right + S5)
-                    .pl(insets.left + S5)
-                    .gap(S4)
-                    .child(brand)
-                    .child(
-                        col()
-                            .w_full()
-                            .grow(1.0)
-                            .min_h(0.0)
-                            .scroll(ScrollSpec { stick_bottom: false })
-                            .child(
-                                col()
-                                    .w_full()
-                                    .pt(S2)
-                                    .pb(S4)
-                                    .child(content),
-                            ),
-                    ),
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .justify_center()
+                    .child(content),
             )
-            .child(
-                col()
-                    .w_full()
-                    .fill(blue)
-                    .py(S2)
-                    .px(insets.left + S5)
-                    .items_center()
-                    .child(
-                        text("Independent, unofficial client. Not affiliated with or endorsed by HackerOne.")
-                            .font(ui.ty.caption())
-                            .color(Color::WHITE.alpha(0.8))
-                            .w_full()
-                            .align(Align::Center)
-                            .wrap(),
-                    ),
-            ),
+            .child(actions),
     )
 }

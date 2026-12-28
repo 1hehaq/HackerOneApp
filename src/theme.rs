@@ -1,4 +1,4 @@
-//! Futurist design system: Unbounded / Onest / Martian Mono, solid colours, compact spacing.
+//! Dither Void design system: black void, white halftone, 8px geometry, Futurist type.
 
 use rune::tok::{Family, TextStyle};
 use rune::{Color, Spring};
@@ -12,18 +12,18 @@ pub const S3: f32 = 12.0;
 pub const S4: f32 = 16.0;
 pub const S5: f32 = 20.0;
 pub const S6: f32 = 24.0;
-pub const S8: f32 = 32.0;
 
 pub const R_SM: f32 = 8.0;
-pub const R_MD: f32 = 12.0;
-pub const R_LG: f32 = 16.0;
-pub const R_XL: f32 = 20.0;
-pub const R_PILL: f32 = 999.0;
+pub const R_MD: f32 = 8.0;
+pub const R_LG: f32 = 8.0;
+pub const R_XL: f32 = 8.0;
+pub const R_PILL: f32 = 8.0;
 
 pub const HIT: f32 = 44.0;
-pub const CONTROL: f32 = 40.0;
-pub const TAB_BAR: f32 = 58.0;
+pub const CONTROL: f32 = 48.0;
+pub const TAB_BAR: f32 = 60.0;
 pub const TOP_BAR: f32 = 48.0;
+pub const PAGE_PAD: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
@@ -50,51 +50,53 @@ pub struct Palette {
     pub scrim: Color,
     pub nav: Color,
     pub nav_border: Color,
+    pub shadow: Color,
 }
 
 impl Palette {
     pub fn dark() -> Self {
         Self {
-            bg: Color::srgb(0x0E1020),
-            surface: Color::srgb(0x171A2E),
-            surface2: Color::srgb(0x20243D),
-            surface3: Color::srgb(0x2A2F4D),
-            border: Color::srgb(0x2E3352),
-            border_strong: Color::srgb(0x454B70),
-            text: Color::srgb(0xF4F6FF),
-            text2: Color::srgb(0xB9C0D8),
-            text3: Color::srgb(0x7F88A6),
-            accent: Color::srgb(0x4C5BF0),
-            accent_pressed: Color::srgb(0x3B49D6),
-            accent_text: Color::srgb(0x9AA6FF),
-            on_accent: Color::srgb(0xFFFFFF),
-            mint: Color::srgb(0x5CE6C8),
-            pink: Color::srgb(0xFF7AC8),
-            warning: Color::srgb(0xF4C95D),
-            danger: Color::srgb(0xC92A46),
-            danger_text: Color::srgb(0xFF8A9B),
-            success: Color::srgb(0x5CE6C8),
-            info: Color::srgb(0x8C9AFF),
-            scrim: Color::srgba(0x05060DB8),
-            nav: Color::srgb(0x111426),
-            nav_border: Color::srgb(0x262B45),
+            bg: Color::srgb(0x050505),
+            surface: Color::srgb(0x0B0B0B),
+            surface2: Color::srgb(0x141414),
+            surface3: Color::srgb(0x1E1E1E),
+            border: Color::srgba(0xFFFFFF24),
+            border_strong: Color::srgba(0xFFFFFF59),
+            text: Color::srgb(0xFFFFFF),
+            text2: Color::srgba(0xFFFFFFCC),
+            text3: Color::srgba(0xFFFFFFA6),
+            accent: Color::srgb(0xFFFFFF),
+            accent_pressed: Color::srgb(0xE6E6E6),
+            accent_text: Color::srgb(0xFFFFFF),
+            on_accent: Color::srgb(0x050505),
+            mint: Color::srgb(0xB6FF3B),
+            pink: Color::srgb(0xFF9AD5),
+            warning: Color::srgb(0xFFD166),
+            danger: Color::srgb(0xFF5C7A),
+            danger_text: Color::srgb(0xFFB3C0),
+            success: Color::srgb(0xB6FF3B),
+            info: Color::srgb(0x9AD7FF),
+            scrim: Color::srgba(0x000000CC),
+            nav: Color::srgb(0x050505),
+            nav_border: Color::srgba(0xFFFFFF24),
+            shadow: Color::srgba(0x00000099),
         }
     }
 
     pub fn light() -> Self {
         Self {
-            bg: Color::srgb(0xF5F7FC),
+            bg: Color::srgb(0xF4F4F4),
             surface: Color::srgb(0xFFFFFF),
-            surface2: Color::srgb(0xEDF1FA),
-            surface3: Color::srgb(0xE2E8F5),
-            border: Color::srgb(0xD5DBE8),
-            border_strong: Color::srgb(0xB4BDD0),
-            text: Color::srgb(0x14172B),
-            text2: Color::srgb(0x4A526B),
-            text3: Color::srgb(0x5E677F),
-            accent: Color::srgb(0x3F3AFC),
-            accent_pressed: Color::srgb(0x2B27D6),
-            accent_text: Color::srgb(0x3F3AFC),
+            surface2: Color::srgb(0xEBEBEB),
+            surface3: Color::srgb(0xDEDEDE),
+            border: Color::srgb(0xD0D0D0),
+            border_strong: Color::srgb(0x9A9A9A),
+            text: Color::srgb(0x0A0A0A),
+            text2: Color::srgb(0x3A3A3A),
+            text3: Color::srgb(0x5B5B5B),
+            accent: Color::srgb(0x0A0A0A),
+            accent_pressed: Color::srgb(0x2A2A2A),
+            accent_text: Color::srgb(0x0A0A0A),
             on_accent: Color::srgb(0xFFFFFF),
             mint: Color::srgb(0x087565),
             pink: Color::srgb(0xB81576),
@@ -102,10 +104,11 @@ impl Palette {
             danger: Color::srgb(0xC21F3A),
             danger_text: Color::srgb(0xC21F3A),
             success: Color::srgb(0x066B5B),
-            info: Color::srgb(0x3F3AFC),
-            scrim: Color::srgba(0x0B0D1A7A),
+            info: Color::srgb(0x0A0A0A),
+            scrim: Color::srgba(0x0000007A),
             nav: Color::srgb(0xFFFFFF),
-            nav_border: Color::srgb(0xD5DBE8),
+            nav_border: Color::srgb(0xD0D0D0),
+            shadow: Color::srgba(0x00000024),
         }
     }
 
@@ -152,13 +155,6 @@ impl Type {
             .family(Family::Named("Unbounded"))
             .lh(self.s(34.0))
             .tracking(-0.75)
-    }
-
-    pub fn large(&self) -> TextStyle {
-        TextStyle::new(self.s(25.0), 600.0)
-            .family(Family::Named("Unbounded"))
-            .lh(self.s(30.0))
-            .tracking(-0.55)
     }
 
     pub fn title(&self) -> TextStyle {

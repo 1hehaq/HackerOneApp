@@ -3,6 +3,7 @@
 mod api;
 mod app;
 mod icons;
+mod markdown;
 mod models;
 mod screens;
 mod state;

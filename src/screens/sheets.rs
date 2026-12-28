@@ -1,43 +1,32 @@
-use rune::{El, Haptic, HapticOutcome, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{El, Haptic, HapticOutcome, ScrollSpec, Tx, col, el, row, text};
 
-use crate::icons;
-use crate::state::{InboxSort, ProgramTab, Sheet, State, ToastKind};
+use crate::state::{InboxSort, ProgramSort, ProgramTab, Sheet, State, ToastKind};
 use crate::theme::*;
-use crate::ui::{
-    ButtonKind, Insets, action_row, button, icon_button, section_label, sheet_transition,
-};
+use crate::ui::{ButtonKind, Insets, action_row, button, link_button, section_label, sheet_transition};
 
 const RUNE_LICENSE: &str = include_str!("../../assets/licenses/RUNE-LICENSE.txt");
 const LUCIDE_LICENSE: &str = include_str!("../../assets/icons/LICENSE-LUCIDE.txt");
+const HIGHLIGHTS_LICENSE: &str = include_str!("../../assets/licenses/HIGHLIGHTS-LICENSE.txt");
 const OFL_UNBOUNDED: &str = include_str!("../../assets/fonts/OFL-Unbounded.txt");
 const OFL_ONEST: &str = include_str!("../../assets/fonts/OFL-Onest.txt");
 const OFL_MARTIAN: &str = include_str!("../../assets/fonts/OFL-MartianMono.txt");
 
 fn option_row(
     ui: &Ui,
-    ic: &'static rune::Icon,
     label: &str,
     selected: bool,
     handler: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     action_row(
         ui,
-        ic,
         label,
         if selected { ui.accent_text() } else { ui.text2() },
-        selected.then(|| icon(&icons::CHECK, 16.0).color(ui.accent_text())),
+        selected.then(|| text("Selected").font(ui.ty.caption()).color(ui.accent_text())),
         handler,
     )
     .role("option")
     .checked(selected)
     .a11y_selected(selected)
-}
-
-fn close_button(ui: &Ui) -> El {
-    icon_button(ui, &icons::X, "Close", |s, tx| {
-        s.sheet = None;
-        tx.haptic(Haptic::Selection);
-    })
 }
 
 fn sheet_header(ui: &Ui, title: &str) -> El {
@@ -54,7 +43,10 @@ fn sheet_header(ui: &Ui, title: &str) -> El {
                 .min_w(0.0)
                 .wrap(),
         )
-        .child(close_button(ui))
+        .child(link_button(ui, "Close", |s, tx| {
+            s.sheet = None;
+            tx.haptic(Haptic::Selection);
+        }))
 }
 
 fn paragraph(ui: &Ui, body: &str) -> El {
@@ -72,7 +64,7 @@ fn numbered_step(ui: &Ui, n: &str, body: &str) -> El {
         .child(
             el()
                 .size(24.0, 24.0)
-                .radius(R_PILL)
+                .radius(R_MD)
                 .fill(ui.p.surface2)
                 .center()
                 .child(text(n).font(ui.ty.mono_small()).color(ui.accent_text())),
@@ -95,33 +87,78 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
             let body = col()
                 .w_full()
                 .gap(S2)
-                .child(option_row(ui, &icons::CLOCK, "Recent activity", s.inbox_sort == InboxSort::Recent, |s, tx| {
+                .child(option_row(ui, InboxSort::Recent.label(), s.inbox_sort == InboxSort::Recent, |s, tx| {
                     s.inbox_sort = InboxSort::Recent;
                     s.sheet = None;
                     tx.haptic(Haptic::Selection);
                 }))
-                .child(option_row(
-                    ui,
-                    &icons::CALENDAR,
-                    "Submitted date",
-                    s.inbox_sort == InboxSort::Submitted,
-                    |s, tx| {
-                        s.inbox_sort = InboxSort::Submitted;
-                        s.sheet = None;
-                        tx.haptic(Haptic::Selection);
-                    },
-                ))
-                .child(option_row(
-                    ui,
-                    &icons::DOLLAR_SIGN,
-                    "Bounty amount",
-                    s.inbox_sort == InboxSort::Bounty,
-                    |s, tx| {
-                        s.inbox_sort = InboxSort::Bounty;
-                        s.sheet = None;
-                        tx.haptic(Haptic::Selection);
-                    },
-                ));
+                .child(option_row(ui, InboxSort::Newest.label(), s.inbox_sort == InboxSort::Newest, |s, tx| {
+                    s.inbox_sort = InboxSort::Newest;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, InboxSort::Oldest.label(), s.inbox_sort == InboxSort::Oldest, |s, tx| {
+                    s.inbox_sort = InboxSort::Oldest;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, InboxSort::Bounty.label(), s.inbox_sort == InboxSort::Bounty, |s, tx| {
+                    s.inbox_sort = InboxSort::Bounty;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, InboxSort::Severity.label(), s.inbox_sort == InboxSort::Severity, |s, tx| {
+                    s.inbox_sort = InboxSort::Severity;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, InboxSort::Status.label(), s.inbox_sort == InboxSort::Status, |s, tx| {
+                    s.inbox_sort = InboxSort::Status;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, InboxSort::Title.label(), s.inbox_sort == InboxSort::Title, |s, tx| {
+                    s.inbox_sort = InboxSort::Title;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }));
+            (title, body)
+        }
+        Sheet::ProgramSort => {
+            let title = "Sort programs".to_string();
+            let body = col()
+                .w_full()
+                .gap(S2)
+                .child(option_row(ui, ProgramSort::Name.label(), s.program_sort == ProgramSort::Name, |s, tx| {
+                    s.program_sort = ProgramSort::Name;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, ProgramSort::Newest.label(), s.program_sort == ProgramSort::Newest, |s, tx| {
+                    s.program_sort = ProgramSort::Newest;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, ProgramSort::Reports.label(), s.program_sort == ProgramSort::Reports, |s, tx| {
+                    s.program_sort = ProgramSort::Reports;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, ProgramSort::Earned.label(), s.program_sort == ProgramSort::Earned, |s, tx| {
+                    s.program_sort = ProgramSort::Earned;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, ProgramSort::Bookmarked.label(), s.program_sort == ProgramSort::Bookmarked, |s, tx| {
+                    s.program_sort = ProgramSort::Bookmarked;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, ProgramSort::Gateway.label(), s.program_sort == ProgramSort::Gateway, |s, tx| {
+                    s.program_sort = ProgramSort::Gateway;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }));
             (title, body)
         }
         Sheet::ReportActions(id) => {
@@ -133,41 +170,27 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
             let body = col()
                 .w_full()
                 .gap(S2)
-                .child(action_row(ui, &icons::COPY, "Copy report ID", ui.accent_text(), None, move |s, tx| {
+                .child(action_row(ui, "Copy report ID", ui.accent_text(), None, move |s, tx| {
                     s.copy_text(tx, &id_copy, "Report ID");
                     s.sheet = None;
                     tx.haptic(Haptic::Selection);
                 }))
-                .child(action_row(ui, &icons::LINK, "Copy report link", ui.accent_text(), None, move |s, tx| {
+                .child(action_row(ui, "Copy report link", ui.accent_text(), None, move |s, tx| {
                     s.copy_text(tx, &format!("https://hackerone.com/reports/{id_link}"), "Report link");
                     s.sheet = None;
                     tx.haptic(Haptic::Selection);
                 }))
-                .child(action_row(
-                    ui,
-                    &icons::EXTERNAL_LINK,
-                    "Open on HackerOne",
-                    ui.accent_text(),
-                    None,
-                    move |s, tx| {
-                        s.open_external(tx, &format!("https://hackerone.com/reports/{id_open}"));
-                        s.sheet = None;
-                        tx.haptic(Haptic::Selection);
-                    },
-                ))
-                .child(action_row(
-                    ui,
-                    &icons::REFRESH_CW,
-                    "Refresh report",
-                    ui.text2(),
-                    None,
-                    move |s, tx| {
-                        s.reload_report(&id_refresh);
-                        s.sheet = None;
-                        s.toast("Refreshing report…", ToastKind::Info);
-                        tx.haptic(Haptic::Selection);
-                    },
-                ));
+                .child(action_row(ui, "Open on HackerOne", ui.accent_text(), None, move |s, tx| {
+                    s.open_external(tx, &format!("https://hackerone.com/reports/{id_open}"));
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(action_row(ui, "Refresh report", ui.text2(), None, move |s, tx| {
+                    s.reload_report(&id_refresh);
+                    s.sheet = None;
+                    s.toast("Refreshing report…", ToastKind::Info);
+                    tx.haptic(Haptic::Selection);
+                }));
             (title, body)
         }
         Sheet::ProgramActions(handle) => {
@@ -179,66 +202,38 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
             let body = col()
                 .w_full()
                 .gap(S2)
-                .child(action_row(ui, &icons::COPY, "Copy program handle", ui.accent_text(), None, move |s, tx| {
+                .child(action_row(ui, "Copy program handle", ui.accent_text(), None, move |s, tx| {
                     s.copy_text(tx, &h_copy, "Program handle");
                     s.sheet = None;
                     tx.haptic(Haptic::Selection);
                 }))
-                .child(action_row(
-                    ui,
-                    &icons::EXTERNAL_LINK,
-                    "Open on HackerOne",
-                    ui.accent_text(),
-                    None,
-                    move |s, tx| {
-                        s.open_external(tx, &format!("https://hackerone.com/{h_open}"));
-                        s.sheet = None;
-                        tx.haptic(Haptic::Selection);
-                    },
-                ))
-                .child(action_row(
-                    ui,
-                    &icons::TARGET,
-                    "Open scope",
-                    ui.accent_text(),
-                    None,
-                    move |s, tx| {
-                        s.open_program_tab(&h_scope, ProgramTab::Scope);
-                        s.sheet = None;
-                        tx.haptic(Haptic::Selection);
-                    },
-                ))
-                .child(action_row(
-                    ui,
-                    &icons::REFRESH_CW,
-                    "Refresh program",
-                    ui.text2(),
-                    None,
-                    move |s, tx| {
-                        s.reload_program(&h_refresh);
-                        s.sheet = None;
-                        s.toast("Refreshing program…", ToastKind::Info);
-                        tx.haptic(Haptic::Selection);
-                    },
-                ));
+                .child(action_row(ui, "Open on HackerOne", ui.accent_text(), None, move |s, tx| {
+                    s.open_external(tx, &format!("https://hackerone.com/{h_open}"));
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(action_row(ui, "Open scope", ui.accent_text(), None, move |s, tx| {
+                    s.open_program_tab(&h_scope, ProgramTab::Scope);
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(action_row(ui, "Refresh program", ui.text2(), None, move |s, tx| {
+                    s.reload_program(&h_refresh);
+                    s.sheet = None;
+                    s.toast("Refreshing program…", ToastKind::Info);
+                    tx.haptic(Haptic::Selection);
+                }));
             (title, body)
         }
         Sheet::TokenHelp => {
-            let title = "API token help".to_string();
+            let title = "API token".to_string();
             let body = col()
                 .w_full()
                 .gap(S3)
-                .child(paragraph(
-                    ui,
-                    "This client authenticates directly to HackerOne with HTTP Basic auth: your username plus a personal API token.",
-                ))
-                .child(numbered_step(ui, "1", "Sign in to HackerOne and open Settings → API Token."))
-                .child(numbered_step(ui, "2", "Create a new token and copy it immediately — HackerOne shows it once."))
-                .child(numbered_step(ui, "3", "Paste the token here. Creating a new token revokes the previous one."))
-                .child(paragraph(
-                    ui,
-                    "The token is stored in the operating system credential store and is never logged or sent anywhere except api.hackerone.com.",
-                ))
+                .child(numbered_step(ui, "1", "HackerOne → Settings → API Token."))
+                .child(numbered_step(ui, "2", "Create a token and copy it."))
+                .child(numbered_step(ui, "3", "Paste it here."))
+                .child(paragraph(ui, "Stored on this device only."))
                 .child(
                     button(ui, "Got it", ButtonKind::Primary, |s, tx| {
                         s.sheet = None;
@@ -253,10 +248,7 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
             let body = col()
                 .w_full()
                 .gap(S3)
-                .child(paragraph(
-                    ui,
-                    "This removes your API token from the OS credential store and erases cached reports and notifications on this device.",
-                ))
+                .child(paragraph(ui, "Removes your token and local cache."))
                 .child(
                     row()
                         .w_full()
@@ -286,12 +278,9 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                 .gap(S3)
                 .child(paragraph(
                     ui,
-                    "This client checks for new activity while the app is open and posts local notifications on this device. HackerOne does not provide remote push for personal API tokens, so notifications do not arrive while the app is closed.",
+                    "Checks for new activity while the app is open. No remote push with API tokens.",
                 ))
-                .child(paragraph(
-                    ui,
-                    "Notification content follows HackerOne's content tier. Minimal or no-content notifications only say that an update is available.",
-                ))
+                .child(paragraph(ui, "Content follows HackerOne's notification tier."))
                 .child(
                     button(ui, "Got it", ButtonKind::Primary, |s, tx| {
                         s.sheet = None;
@@ -307,10 +296,7 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
             let body = col()
                 .w_full()
                 .gap(S3)
-                .child(paragraph(
-                    ui,
-                    "This file type can run code or render active content. Only open it if you trust the source. It will open in your browser.",
-                ))
+                .child(paragraph(ui, "This file can run code. Open in browser?"))
                 .child(
                     row()
                         .w_full()
@@ -323,7 +309,7 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                             .grow(1.0),
                         )
                         .child(
-                            button(ui, "Open in browser", ButtonKind::Danger, move |s, tx| {
+                            button(ui, "Open", ButtonKind::Danger, move |s, tx| {
                                 s.open_external(tx, &url_open);
                                 s.sheet = None;
                                 tx.haptic(Haptic::Selection);
@@ -334,7 +320,7 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
             (title, body)
         }
         Sheet::About => {
-            let title = "Open source licenses".to_string();
+            let title = "Licenses".to_string();
             let license_block = |label: &str, text_body: &str| {
                 col()
                     .w_full()
@@ -351,11 +337,8 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
             let body = col()
                 .w_full()
                 .gap(S4)
-                .child(paragraph(
-                    ui,
-                    "This client is built with open-source software and fonts. Full license texts are included below.",
-                ))
                 .child(license_block("Rune Framework · MIT", RUNE_LICENSE))
+                .child(license_block("Rune Highlights · MIT AND Apache-2.0", HIGHLIGHTS_LICENSE))
                 .child(license_block("Lucide icons · ISC", LUCIDE_LICENSE))
                 .child(license_block("Unbounded · SIL OFL 1.1", OFL_UNBOUNDED))
                 .child(license_block("Onest · SIL OFL 1.1", OFL_ONEST))

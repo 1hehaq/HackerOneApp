@@ -2,7 +2,7 @@ use rune::{Cx, El, el};
 
 use crate::screens;
 use crate::state::{Screen, State};
-use crate::theme::{MOTION, Ui};
+use crate::theme::{MOTION, Palette, Ui};
 use crate::ui::{Insets, screen_root};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -16,6 +16,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         cx.touch_controls(),
     );
     ui.compact = s.settings.compact;
+    if s.booting
+        || s.privacy_cover
+        || s.locked
+        || matches!(s.screen, Screen::Onboarding(_))
+    {
+        ui.p = Palette::dark();
+    }
     let (width, height) = cx.window_size();
 
     let content = if s.booting {
@@ -75,8 +82,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(ui.p.bg)
-        .motion(MOTION)
-        .child(content);
+        .motion(MOTION);
+    if let Some(img) = &s.dither {
+        root = root.child(
+            el()
+                .key("app-dither")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .pixels(img.pixels())
+                .opacity(0.38)
+                .a11y_hidden(),
+        );
+    }
+    root = root.child(content);
 
     if !s.booting && !s.privacy_cover && !s.locked {
         if let Some(toast) = screens::overlays::toast_overlay(s, &ui, insets) {

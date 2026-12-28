@@ -1,39 +1,17 @@
-use rune::{El, Haptic, Tx, col, el, icon, row, text};
+use rune::{Color, El, Haptic, Tx, col, row, text};
 
-use crate::icons;
 use crate::models::*;
 use crate::state::{ReportTab, Sheet, State, ToastKind};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, button, button_icon, card, chip_tab, detail_block, detail_markdown,
-    empty_state, error_state, icon_badge, icon_button, info_row, list_card, loading_state,
-    markdown_blocks, scroll_body, section_label, status_pill, tag_pill, top_bar,
+    ButtonKind, Insets, button, card, chip_tab, detail_block, detail_markdown, empty_state,
+    error_state, info_row, link_button, list_card, loading_state, markdown_blocks, scroll_body,
+    section_label, status_pill, tag_pill, top_bar,
 };
 
-use super::common::{
-    bounty_pill, meta_item, report_state_pill, severity_pill, status_banners,
-};
+use super::common::{bounty_pill, report_state_pill, severity_pill, status_banners};
 
-fn activity_visual(kind: &str) -> &'static rune::Icon {
-    let k = kind.to_ascii_lowercase();
-    if k.contains("comment") {
-        &icons::MESSAGE_SQUARE
-    } else if k.contains("bounty") {
-        &icons::CIRCLE_DOLLAR_SIGN
-    } else if k.contains("resolved") {
-        &icons::CIRCLE_CHECK
-    } else if k.contains("triaged") {
-        &icons::ACTIVITY
-    } else if k.contains("more-info") {
-        &icons::CIRCLE_ALERT
-    } else if k.contains("disclos") {
-        &icons::EYE
-    } else {
-        &icons::CLOCK
-    }
-}
-
-fn activity_color(ui: &Ui, kind: &str) -> rune::Color {
+fn activity_color(ui: &Ui, kind: &str) -> Color {
     let k = kind.to_ascii_lowercase();
     if k.contains("comment") {
         ui.accent_text()
@@ -69,13 +47,12 @@ pub fn attachment_row(
     row()
         .w_full()
         .min_h(52.0)
-        .px(S3)
-        .py(S2)
+        .px(S4)
+        .py(S3)
         .gap(S3)
         .center_y()
-        .fill(ui.p.surface2)
-        .radius(R_MD)
-        .hover_fill(ui.p.surface3)
+        .fill(Color::TRANSPARENT)
+        .hover_fill(ui.p.surface2)
         .press_fill(ui.p.surface3)
         .focusable(true)
         .role("button")
@@ -84,12 +61,12 @@ pub fn attachment_row(
         .on_press(move |s: &mut State, tx: &mut Tx| {
             if stale {
                 refresh(s, tx);
-                s.toast("Attachment link expired — refreshing", ToastKind::Info);
+                s.toast("Link expired — refreshing", ToastKind::Info);
                 tx.haptic(Haptic::Selection);
                 return;
             }
             if url.trim().is_empty() {
-                s.toast("Attachment link unavailable", ToastKind::Error);
+                s.toast("Attachment unavailable", ToastKind::Error);
                 return;
             }
             if risky {
@@ -99,14 +76,6 @@ pub fn attachment_row(
             }
             tx.haptic(Haptic::Selection);
         })
-        .child(
-            el()
-                .size(36.0, 36.0)
-                .radius(R_SM)
-                .fill(ui.p.surface)
-                .center()
-                .child(icon(&icons::PAPERCLIP, 17.0).color(ui.accent_text())),
-        )
         .child(
             col()
                 .grow(1.0)
@@ -125,11 +94,10 @@ pub fn attachment_row(
                         .truncate(),
                 ),
         )
-        .child(icon(&icons::DOWNLOAD, 16.0).color(ui.text3()))
+        .child(text("Open").font(ui.ty.caption_medium()).color(ui.accent_text()))
 }
 
 fn activity_card(ui: &Ui, a: &Activity, report_id: &str, stale: bool) -> El {
-    let ic = activity_visual(&a.kind);
     let color = activity_color(ui, &a.kind);
     let mut body = col()
         .w_full()
@@ -139,7 +107,6 @@ fn activity_card(ui: &Ui, a: &Activity, report_id: &str, stale: bool) -> El {
                 .w_full()
                 .center_y()
                 .gap(S2)
-                .child(icon_badge(ui, ic, color, ui.p.surface2))
                 .child(
                     col()
                         .grow(1.0)
@@ -195,7 +162,7 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
         insets,
         format!("#{id}"),
         true,
-        Some(icon_button(ui, &icons::ELLIPSIS, "Report actions", move |s, tx| {
+        Some(link_button(ui, "Actions", move |s, tx| {
             s.sheet = Some(Sheet::ReportActions(id_owned.clone()));
             tx.haptic(Haptic::Selection);
         })),
@@ -238,18 +205,9 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                 )
                 .child(pills)
                 .child(
-                    row()
-                        .w_full()
-                        .gap(S3)
-                        .flex_wrap()
-                        .center_y()
-                        .child(meta_item(ui, &icons::CLOCK, &relative_time(r.activity_at())))
-                        .child(meta_item(
-                            ui,
-                            &icons::CALENDAR,
-                            &format!("Submitted {}", format_date(r.submitted_at.as_deref())),
-                        ))
-                        .child(meta_item(ui, &icons::HASH, &r.id)),
+                    text(format!("Updated {}", relative_time(r.activity_at())))
+                        .font(ui.ty.caption())
+                        .color(ui.text3()),
                 ),
         );
     } else if let Some(d) = detail {
@@ -306,11 +264,16 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                     .and_then(|r| r.vulnerability_information.clone())
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| "No summary provided.".to_string());
-                let mut summary_card = col()
-                    .w_full()
-                    .gap(S3)
-                    .child(section_label(ui, "Summary"))
-                    .child(markdown_blocks(ui, &info));
+                let has_heading = info
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .map(|l| l.trim_start().starts_with('#'))
+                    .unwrap_or(false);
+                let mut summary_card = col().w_full().gap(S3);
+                if !has_heading {
+                    summary_card = summary_card.child(section_label(ui, "Summary"));
+                }
+                summary_card = summary_card.child(markdown_blocks(ui, &info));
                 if let Some(w) = &d.weakness_name {
                     summary_card = summary_card.child(detail_block(ui, "Weakness", w));
                 }
@@ -342,7 +305,9 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                     details = details.child(info_row(ui, "Assignee", v));
                 }
                 if let Some(r) = summary {
-                    details = details.child(info_row(ui, "Submitted", &format_date(r.submitted_at.as_deref())));
+                    if r.submitted_at.is_some() {
+                        details = details.child(info_row(ui, "Submitted", &format_date(r.submitted_at.as_deref())));
+                    }
                     details = details.child(info_row(ui, "Last activity", &relative_time(r.activity_at())));
                     if r.disclosed {
                         details = details.child(info_row(ui, "Disclosed", &format_date(r.disclosed_at.as_deref())));
@@ -386,11 +351,10 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                                 .w_full()
                                 .center_y()
                                 .gap(S2)
-                                .child(icon(&icons::CIRCLE_DOLLAR_SIGN, 16.0).color(ui.p.mint))
                                 .child(
                                     text(b.display())
                                         .font(ui.ty.card_title())
-                                        .color(ui.p.text)
+                                        .color(ui.p.mint)
                                         .grow(1.0)
                                         .min_w(0.0)
                                         .truncate(),
@@ -422,7 +386,7 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                     }
                     if !dup_id.is_empty() {
                         dup_body = dup_body.child(
-                            button(ui, "Open original report", ButtonKind::Secondary, move |s, tx| {
+                            button(ui, "Open original", ButtonKind::Secondary, move |s, tx| {
                                 s.open_report(&dup_id);
                                 tx.haptic(Haptic::Selection);
                             }),
@@ -435,7 +399,7 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                     let mut scope_body = col()
                         .w_full()
                         .gap(S2)
-                        .child(section_label(ui, "Structured scope"))
+                        .child(section_label(ui, "Scope"))
                         .child(
                             text(scope.asset_identifier.clone())
                                 .font(ui.ty.mono())
@@ -472,11 +436,10 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                     let mut swag = col().w_full().gap(S2).child(section_label(ui, "Swag"));
                     for s in &d.swag {
                         swag = swag.child(
-                            row()
-                                .gap(S2)
-                                .center_y()
-                                .child(icon(&icons::GIFT, 15.0).color(ui.p.pink))
-                                .child(text(s.clone()).font(ui.ty.body_small()).color(ui.p.text).wrap()),
+                            text(s.clone())
+                                .font(ui.ty.body_small())
+                                .color(ui.p.text)
+                                .wrap(),
                         );
                     }
                     content = content.child(card(ui, swag).key("swag-card"));
@@ -503,14 +466,14 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                         .w_full()
                         .gap(S2)
                         .child(
-                            button_icon(ui, &icons::EXTERNAL_LINK, "Open on HackerOne", ButtonKind::Secondary, move |s, tx| {
+                            button(ui, "Open on HackerOne", ButtonKind::Secondary, move |s, tx| {
                                 s.open_external(tx, &format!("https://hackerone.com/reports/{id_link}"));
                                 tx.haptic(Haptic::Selection);
                             })
                             .grow(1.0),
                         )
                         .child(
-                            button_icon(ui, &icons::COPY, "Copy ID", ButtonKind::Ghost, move |s, tx| {
+                            button(ui, "Copy ID", ButtonKind::Ghost, move |s, tx| {
                                 s.copy_text(tx, &id_copy, "Report ID");
                                 tx.haptic(Haptic::Selection);
                             })
@@ -522,13 +485,7 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                 if d.activities.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::MESSAGE_SQUARE,
-                            "No activity yet",
-                            "Comments, state changes, and bounty awards will appear here.",
-                            None,
-                        ),
+                        empty_state(ui, "No activity yet", "Updates will appear here.", None),
                     ));
                 } else {
                     let mut acts = d.activities.clone();
@@ -546,13 +503,7 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                 if d.attachments.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::PAPERCLIP,
-                            "No attachments",
-                            "Files shared on this report will appear here.",
-                            None,
-                        ),
+                        empty_state(ui, "No attachments", "Shared files will appear here.", None),
                     ));
                 } else {
                     let rid = id.to_string();
@@ -597,10 +548,9 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                 .w_full()
                 .gap(S3)
                 .child(
-                    text("Report details aren't loaded yet.")
+                    text("Details not loaded yet.")
                         .font(ui.ty.body_small())
-                        .color(ui.text2())
-                        .wrap(),
+                        .color(ui.text2()),
                 )
                 .child(button(ui, "Load report", ButtonKind::Primary, move |s, tx| {
                     s.start_report_detail(&id_load);
@@ -609,23 +559,7 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
         ));
     }
 
-    content = content.child(
-        row()
-            .w_full()
-            .center_y()
-            .gap(S2)
-            .child(icon(&icons::INFO, 14.0).color(ui.text3()))
-            .child(
-                text("Report data from the HackerOne API. Attachments open in your browser.")
-                    .font(ui.ty.caption())
-                    .color(ui.text3())
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .wrap(),
-            ),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }

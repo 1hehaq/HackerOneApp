@@ -1,12 +1,9 @@
-use rune::{El, Haptic, Tx, col, el, icon, row, text};
+use rune::{Color, El, Haptic, Tx, col, el, row, text};
 
-use crate::icons;
 use crate::models::*;
 use crate::state::State;
 use crate::theme::*;
-use crate::ui::{
-    avatar, banner, card_tap, icon_badge, link_button, status_pill, tag_pill,
-};
+use crate::ui::{avatar, banner, banner_with, card_tap, link_button, spinner, status_pill, tag_pill};
 
 pub fn report_state_pill(ui: &Ui, state: &str) -> El {
     status_pill(ui, &state_label(state), ui.p.state_color(state))
@@ -22,14 +19,6 @@ pub fn severity_pill(ui: &Ui, rating: Option<&str>) -> Option<El> {
 
 pub fn bounty_pill(ui: &Ui, amount: f64, currency: Option<&str>) -> El {
     status_pill(ui, &format_money(amount, currency.unwrap_or("USD")), ui.p.mint)
-}
-
-pub fn meta_item(ui: &Ui, ic: &'static rune::Icon, label: &str) -> El {
-    row()
-        .gap(4.0)
-        .center_y()
-        .child(icon(ic, 13.0).color(ui.text3()))
-        .child(text(label).font(ui.ty.caption()).color(ui.text2()).truncate())
 }
 
 pub fn report_card(ui: &Ui, r: &ReportSummary) -> El {
@@ -48,7 +37,7 @@ pub fn report_card(ui: &Ui, r: &ReportSummary) -> El {
         pills = pills.child(tag_pill(ui, &r.cve_ids[0]));
     }
 
-    let mut body = col()
+    let body = col()
         .w_full()
         .gap(S2)
         .child(
@@ -79,33 +68,6 @@ pub fn report_card(ui: &Ui, r: &ReportSummary) -> El {
         )
         .child(pills);
 
-    if let Some(weakness) = &r.weakness_name {
-        if !weakness.trim().is_empty() {
-            body = body.child(
-                text(weakness.clone())
-                    .font(ui.ty.caption())
-                    .color(ui.text2())
-                    .truncate(),
-            );
-        }
-    }
-
-    body = body.child(
-        row()
-            .w_full()
-            .center_y()
-            .gap(S2)
-            .child(
-                text(format!("#{}", r.id))
-                    .font(ui.ty.mono_small())
-                    .color(ui.text3())
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate(),
-            )
-            .child(icon(&icons::CHEVRON_RIGHT, 14.0).color(ui.text3())),
-    );
-
     card_tap(
         ui,
         format!("Open report {}: {}", r.id, r.title),
@@ -118,39 +80,62 @@ pub fn report_card(ui: &Ui, r: &ReportSummary) -> El {
     .key(format!("card-open-report-{}", r.id))
 }
 
-pub fn program_card(ui: &Ui, p: &ProgramSummary) -> El {
+pub fn program_logo(ui: &Ui, s: &State, p: &ProgramSummary, size: f32) -> El {
+    if let Some(url) = p.logo_url() {
+        if let Some(img) = s.logo_image(&url) {
+            return el()
+                .size(size, size)
+                .radius(R_MD)
+                .clip_rounded(R_MD)
+                .fill(ui.p.surface3)
+                .child(el().size(size, size).pixels(img.pixels()));
+        }
+        let request_url = url.clone();
+        return el()
+            .size(size, size)
+            .radius(R_MD)
+            .clip_rounded(R_MD)
+            .fill(ui.p.surface3)
+            .center()
+            .on_visible(move |s: &mut State, visible: bool, _tx: &mut Tx| {
+                if visible {
+                    s.request_logo(&request_url);
+                }
+            })
+            .child(text(p.initials()).font(ui.ty.caption_medium()).color(ui.p.text));
+    }
+    avatar(ui, &p.initials(), size)
+}
+
+pub fn program_card(ui: &Ui, s: &State, p: &ProgramSummary) -> El {
     let handle = p.handle.clone();
     let mut tags = row().w_full().gap(S2).flex_wrap().center_y();
+    let mut has_tags = false;
     if !p.is_open() {
         tags = tags.child(status_pill(ui, "Paused", ui.p.warning));
+        has_tags = true;
     }
-    for tag in p.tags().into_iter().take(4) {
+    for tag in p.tags().into_iter().take(3) {
         tags = tags.child(tag_pill(ui, &tag));
+        has_tags = true;
     }
     if p.bookmarked {
         tags = tags.child(status_pill(ui, "Bookmarked", ui.accent_text()));
+        has_tags = true;
     }
 
-    let mut meta = row().w_full().gap(S3).flex_wrap().center_y();
+    let mut meta_parts: Vec<String> = Vec::new();
     if let Some(n) = p.number_of_reports_for_user {
-        meta = meta.child(meta_item(
-            ui,
-            &icons::FILE_TEXT,
-            &format!("{n} report{}", if n == 1 { "" } else { "s" }),
-        ));
+        meta_parts.push(format!("{n} report{}", if n == 1 { "" } else { "s" }));
     }
     if let Some(n) = p.number_of_valid_reports_for_user {
-        meta = meta.child(meta_item(ui, &icons::BADGE_CHECK, &format!("{n} valid")));
+        meta_parts.push(format!("{n} valid"));
     }
     if let Some(amount) = p.bounty_earned_for_user {
-        meta = meta.child(meta_item(
-            ui,
-            &icons::WALLET,
-            &format_money(amount, p.currency.as_deref().unwrap_or("USD")),
-        ));
+        meta_parts.push(format_money(amount, p.currency.as_deref().unwrap_or("USD")));
     }
 
-    let body = col()
+    let mut body = col()
         .w_full()
         .gap(S3)
         .child(
@@ -158,7 +143,7 @@ pub fn program_card(ui: &Ui, p: &ProgramSummary) -> El {
                 .w_full()
                 .center_y()
                 .gap(S3)
-                .child(avatar(ui, &p.initials(), 40.0))
+                .child(program_logo(ui, s, p, 36.0))
                 .child(
                     col()
                         .grow(1.0)
@@ -177,11 +162,19 @@ pub fn program_card(ui: &Ui, p: &ProgramSummary) -> El {
                                 .color(ui.text3())
                                 .truncate(),
                         ),
-                )
-                .child(icon(&icons::CHEVRON_RIGHT, 16.0).color(ui.text3())),
-        )
-        .child(tags)
-        .child(meta);
+                ),
+        );
+    if has_tags {
+        body = body.child(tags);
+    }
+    if !meta_parts.is_empty() {
+        body = body.child(
+            text(meta_parts.join(" · "))
+                .font(ui.ty.caption())
+                .color(ui.text2())
+                .truncate(),
+        );
+    }
 
     card_tap(
         ui,
@@ -195,27 +188,9 @@ pub fn program_card(ui: &Ui, p: &ProgramSummary) -> El {
     .key(format!("card-open-program-{}", p.handle))
 }
 
-fn notification_visual(ui: &Ui, n: &Notification) -> (&'static rune::Icon, rune::Color) {
-    let t = n.notification_type.to_ascii_lowercase();
-    if t.contains("comment") {
-        (&icons::MESSAGE_SQUARE, ui.accent_text())
-    } else if t.contains("bounty") {
-        (&icons::CIRCLE_DOLLAR_SIGN, ui.p.mint)
-    } else if t.contains("invitation") {
-        (&icons::MAIL, ui.p.pink)
-    } else if t.contains("state") || t.contains("triaged") || t.contains("resolved") {
-        (&icons::ACTIVITY, ui.p.warning)
-    } else if t.contains("report") {
-        (&icons::FILE_TEXT, ui.p.info)
-    } else {
-        (&icons::BELL, ui.text2())
-    }
-}
-
 pub fn notification_row(ui: &Ui, n: &Notification, unread: bool) -> El {
     let id = n.id.clone();
     let route = n.route();
-    let (ic, color) = notification_visual(ui, n);
     let title = n.title();
     row()
         .w_full()
@@ -224,7 +199,7 @@ pub fn notification_row(ui: &Ui, n: &Notification, unread: bool) -> El {
         .py(S3)
         .gap(S3)
         .items_start()
-        .fill(if unread { ui.p.surface2 } else { rune::Color::TRANSPARENT })
+        .fill(if unread { ui.p.surface2 } else { Color::TRANSPARENT })
         .hover_fill(ui.p.surface3)
         .press_fill(ui.p.surface3)
         .focusable(true)
@@ -236,7 +211,6 @@ pub fn notification_row(ui: &Ui, n: &Notification, unread: bool) -> El {
             s.handle_notification_click(&route, &id);
             tx.haptic(Haptic::Selection);
         })
-        .child(icon_badge(ui, ic, color, ui.p.surface3))
         .child(
             col()
                 .grow(1.0)
@@ -284,8 +258,8 @@ pub fn notification_row(ui: &Ui, n: &Notification, unread: bool) -> El {
         .child(
             el()
                 .size(8.0, 8.0)
-                .radius(R_PILL)
-                .fill(if unread { ui.p.accent } else { rune::Color::TRANSPARENT }),
+                .radius(R_MD)
+                .fill(if unread { ui.p.accent } else { Color::TRANSPARENT }),
         )
 }
 
@@ -294,11 +268,10 @@ pub fn status_banners(s: &State, ui: &Ui) -> Option<El> {
     if !s.online {
         items.push(banner(
             ui,
-            &icons::WIFI_OFF,
             if s.last_sync.is_some() {
-                "You're offline. Showing cached data."
+                "Offline · showing cached data"
             } else {
-                "You're offline. Connect to sync with HackerOne."
+                "Offline"
             },
             ui.p.warning,
             None,
@@ -307,8 +280,7 @@ pub fn status_banners(s: &State, ui: &Ui) -> Option<El> {
     if s.auth_expired {
         items.push(banner(
             ui,
-            &icons::SHIELD_ALERT,
-            "Your API token was not accepted.",
+            "API token not accepted",
             ui.danger_text(),
             Some(link_button(ui, "Reconnect", |s, tx| {
                 s.open_connect();
@@ -317,13 +289,12 @@ pub fn status_banners(s: &State, ui: &Ui) -> Option<El> {
         ));
     } else if let Some(err) = &s.sync_error {
         let message = if s.last_sync.is_some() {
-            format!("Couldn't refresh: {}", err.title())
+            format!("Couldn't refresh · {}", err.title())
         } else {
-            format!("Couldn't sync: {}", err.title())
+            format!("Couldn't sync · {}", err.title())
         };
         items.push(banner(
             ui,
-            &icons::CIRCLE_ALERT,
             &message,
             ui.p.warning,
             Some(link_button(ui, "Retry", |s, tx| {
@@ -333,11 +304,10 @@ pub fn status_banners(s: &State, ui: &Ui) -> Option<El> {
         ));
     }
     if s.syncing && s.last_sync.is_none() {
-        items.push(banner(
+        items.push(banner_with(
             ui,
-            &icons::LOADER_CIRCLE,
-            "Syncing with HackerOne…",
-            ui.p.accent,
+            spinner(ui, 16.0, ui.p.accent),
+            "Syncing…",
             None,
         ));
     }
@@ -350,42 +320,32 @@ pub fn status_banners(s: &State, ui: &Ui) -> Option<El> {
 
 pub fn quick_tile(
     ui: &Ui,
-    ic: &'static rune::Icon,
     label: &str,
     value: &str,
-    color: rune::Color,
     handler: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     card_tap(
         ui,
         format!("{label}: {value}"),
         handler,
-        row()
+        col()
             .w_full()
-            .center_y()
-            .gap(S3)
-            .child(icon_badge(ui, ic, color, ui.p.surface2))
+            .gap(S1)
             .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(1.0)
-                    .child(
-                        text(value)
-                            .font(ui.ty.card_title())
-                            .color(ui.p.text)
-                            .w_full()
-                            .wrap()
-                            .max_lines(2),
-                    )
-                    .child(
-                        text(label)
-                            .font(ui.ty.caption())
-                            .color(ui.text2())
-                            .w_full()
-                            .wrap()
-                            .max_lines(2),
-                    ),
+                text(value)
+                    .font(ui.ty.card_title())
+                    .color(ui.p.text)
+                    .w_full()
+                    .wrap()
+                    .max_lines(2),
+            )
+            .child(
+                text(label)
+                    .font(ui.ty.caption())
+                    .color(ui.text2())
+                    .w_full()
+                    .wrap()
+                    .max_lines(2),
             ),
     )
     .key(format!("card-quick-{}", crate::ui::slug(label)))

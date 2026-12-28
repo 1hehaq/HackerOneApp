@@ -14,7 +14,7 @@ This app is **unofficial and not affiliated with, endorsed by, or sponsored by H
 - **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications.
 - **Account** — profile stats, earnings, payouts, invitations, hacktivity, and report intents.
 - **Privacy** — API token in the OS credential store, fail-closed encrypted local cache, app-switcher privacy cover, optional device lock, and Android screen-capture blocking.
-- **Futurist design system** — Unbounded, Onest, and Martian Mono; dark default plus light and system themes; solid colours only; Lucide icons; compact native-feeling controls.
+- **Dither Void design system** — black void, white/gray halftone dither, 8px geometry everywhere, minimal brief copy, Unbounded/Onest/Martian Mono, dark default plus light and system themes, and Lucide icons only where functional.
 
 ## Screenshots
 

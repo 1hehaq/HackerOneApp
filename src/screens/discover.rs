@@ -1,13 +1,12 @@
-use rune::{Align, El, Haptic, col, icon, row, text};
+use rune::{Color, El, Haptic, col, row, text};
 
-use crate::icons;
 use crate::models::*;
 use crate::state::{ProgramTab, SearchTab, State};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, button, button_icon, card, card_tap, chip_tab, empty_state, error_state,
-    info_row, loading_state, markdown_blocks, refresh_button, scroll_body, section_label,
-    status_pill, tag_pill, text_field, top_bar,
+    ButtonKind, Insets, button, card, card_tap, chip_tab, empty_state, error_state, info_row,
+    loading_state, markdown_blocks, refresh_button, scroll_body, section_label, status_pill,
+    tag_pill, text_field, top_bar,
 };
 
 use super::common::{bounty_pill, program_card, report_card, severity_pill, status_banners};
@@ -22,8 +21,8 @@ pub fn search(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(text_field(
             ui,
             &s.search_query,
-            "Search reports, programs, scopes",
-            Some(&icons::SEARCH),
+            "Search",
+            None,
             |s: &mut State| &mut s.search_query,
         ))
         .child(
@@ -49,13 +48,7 @@ pub fn search(s: &State, ui: &Ui, insets: Insets) -> El {
     if query.is_empty() {
         content = content.child(card(
             ui,
-            empty_state(
-                ui,
-                &icons::SEARCH,
-                "Search your workspace",
-                "Find reports by title, program, ID, weakness, or text; programs by name or handle; scopes by asset identifier.",
-                None,
-            ),
+            empty_state(ui, "Start typing", "Reports, programs, and scopes.", None),
         ));
     } else {
         match s.search_tab {
@@ -64,19 +57,13 @@ pub fn search(s: &State, ui: &Ui, insets: Insets) -> El {
                 if results.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::FILE_SEARCH,
-                            "No matching reports",
-                            "Try a shorter query, a report ID, or a program name.",
-                            None,
-                        ),
+                        empty_state(ui, "No matching reports", "Try another query.", None),
                     ));
                 } else {
                     content = content.child(
                         text(format!("{} report{}", results.len(), if results.len() == 1 { "" } else { "s" }))
                             .font(ui.ty.caption())
-                            .color(ui.text2()),
+                            .color(ui.text3()),
                     );
                     for r in &results {
                         content = content.child(report_card(ui, r));
@@ -88,22 +75,16 @@ pub fn search(s: &State, ui: &Ui, insets: Insets) -> El {
                 if results.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::FILE_SEARCH,
-                            "No matching programs",
-                            "Try a program name or handle.",
-                            None,
-                        ),
+                        empty_state(ui, "No matching programs", "Try another query.", None),
                     ));
                 } else {
                     content = content.child(
                         text(format!("{} program{}", results.len(), if results.len() == 1 { "" } else { "s" }))
                             .font(ui.ty.caption())
-                            .color(ui.text2()),
+                            .color(ui.text3()),
                     );
                     for p in &results {
-                        content = content.child(program_card(ui, p));
+                        content = content.child(program_card(ui, s, p));
                     }
                 }
             }
@@ -112,19 +93,13 @@ pub fn search(s: &State, ui: &Ui, insets: Insets) -> El {
                 if results.is_empty() {
                     content = content.child(card(
                         ui,
-                        empty_state(
-                            ui,
-                            &icons::TARGET,
-                            "No matching scopes",
-                            "Scopes are searched from programs you've opened. Open a program to load its scope.",
-                            None,
-                        ),
+                        empty_state(ui, "No matching scopes", "Open a program to load its scope.", None),
                     ));
                 } else {
                     content = content.child(
                         text(format!("{} scope{}", results.len(), if results.len() == 1 { "" } else { "s" }))
                             .font(ui.ty.caption())
-                            .color(ui.text2()),
+                            .color(ui.text3()),
                     );
                     for (handle, scope) in &results {
                         let h = handle.clone();
@@ -189,23 +164,14 @@ pub fn search(s: &State, ui: &Ui, insets: Insets) -> El {
         }
     }
 
-    content = content.child(
-        text("Search runs locally on data already loaded on this device.")
-            .font(ui.ty.caption())
-            .color(ui.text3())
-            .w_full()
-            .align(Align::Center)
-            .wrap(),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
     main.child(scroll_body(ui, content, insets, insets.bottom + S6))
 }
 
-fn invitation_color(ui: &Ui, state: &str) -> rune::Color {
+fn invitation_color(ui: &Ui, state: &str) -> Color {
     match state.to_ascii_lowercase().as_str() {
         "accepted" => ui.p.mint,
         "rejected" | "declined" | "cancelled" | "canceled" | "expired" => ui.text3(),
@@ -219,7 +185,7 @@ pub fn invitations(s: &State, ui: &Ui, insets: Insets) -> El {
     let mut content = col().w_full().gap(S3);
     if s.invitations.is_empty() {
         if s.syncing {
-            content = content.child(card(ui, loading_state(ui, "Loading invitations…")));
+            content = content.child(card(ui, loading_state(ui, "Loading…")));
         } else if let Some(err) = &s.sync_error {
             content = content.child(card(
                 ui,
@@ -237,25 +203,10 @@ pub fn invitations(s: &State, ui: &Ui, insets: Insets) -> El {
         } else {
             content = content.child(card(
                 ui,
-                empty_state(
-                    ui,
-                    &icons::MAIL,
-                    "No open invitations",
-                    "Open private program and pentest invitations will appear here when HackerOne sends them.",
-                    None,
-                ),
+                empty_state(ui, "No invitations", "Private program invitations will appear here.", None),
             ));
         }
     } else {
-        content = content.child(
-            text(format!(
-                "{} invitation{}",
-                s.invitations.len(),
-                if s.invitations.len() == 1 { "" } else { "s" }
-            ))
-            .font(ui.ty.caption())
-            .color(ui.text2()),
-        );
         for inv in &s.invitations {
             let color = invitation_color(ui, &inv.state);
             let mut body = col()
@@ -278,7 +229,7 @@ pub fn invitations(s: &State, ui: &Ui, insets: Insets) -> El {
                 );
             if let Some(source) = &inv.source {
                 body = body.child(
-                    text(format!("Source: {}", title_case(&source.replace('_', " "))))
+                    text(title_case(&source.replace('_', " ")))
                         .font(ui.ty.caption())
                         .color(ui.text3()),
                 );
@@ -305,27 +256,16 @@ pub fn invitations(s: &State, ui: &Ui, insets: Insets) -> El {
             }
             if let Some(handle) = &inv.program_handle {
                 let h = handle.clone();
-                body = body.child(
-                    button_icon(ui, &icons::LAYOUT_GRID, "Open program", ButtonKind::Secondary, move |s, tx| {
-                        s.open_program(&h);
-                        tx.haptic(Haptic::Selection);
-                    }),
-                );
+                body = body.child(button(ui, "Open program", ButtonKind::Secondary, move |s, tx| {
+                    s.open_program(&h);
+                    tx.haptic(Haptic::Selection);
+                }));
             }
             content = content.child(card(ui, body));
         }
     }
 
-    content = content.child(
-        text("Invitations are read-only here. Accept or decline them on HackerOne.")
-            .font(ui.ty.caption())
-            .color(ui.text3())
-            .w_full()
-            .align(Align::Center)
-            .wrap(),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
@@ -354,7 +294,7 @@ pub fn hacktivity(s: &State, ui: &Ui, insets: Insets) -> El {
     let mut content = col().w_full().gap(S3);
     if s.hacktivity.is_empty() {
         if s.syncing {
-            content = content.child(card(ui, loading_state(ui, "Loading hacktivity…")));
+            content = content.child(card(ui, loading_state(ui, "Loading…")));
         } else if let Some(err) = &s.sync_error {
             content = content.child(card(
                 ui,
@@ -372,21 +312,10 @@ pub fn hacktivity(s: &State, ui: &Ui, insets: Insets) -> El {
         } else {
             content = content.child(card(
                 ui,
-                empty_state(
-                    ui,
-                    &icons::NEWSPAPER,
-                    "No hacktivity yet",
-                    "Recent public disclosures from HackerOne Hacktivity will appear here.",
-                    None,
-                ),
+                empty_state(ui, "No hacktivity", "Public disclosures will appear here.", None),
             ));
         }
     } else {
-        content = content.child(
-            text("Recent public disclosures from HackerOne Hacktivity.")
-                .font(ui.ty.caption())
-                .color(ui.text2()),
-        );
         for item in s.hacktivity.iter().filter(|i| i.disclosed) {
             let mut pills = row().w_full().gap(S2).flex_wrap().center_y();
             if let Some(sev) = severity_pill(ui, item.severity_rating.as_deref()) {
@@ -436,66 +365,45 @@ pub fn hacktivity(s: &State, ui: &Ui, insets: Insets) -> El {
                     );
                 }
             }
-            let mut meta = row().w_full().gap(S3).flex_wrap().center_y();
+            let mut meta_parts: Vec<String> = Vec::new();
             if let Some(reporter) = &item.reporter_name {
-                meta = meta.child(
-                    row()
-                        .gap(4.0)
-                        .center_y()
-                        .child(icon(&icons::USER, 13.0).color(ui.text3()))
-                        .child(text(reporter.clone()).font(ui.ty.caption()).color(ui.text2())),
-                );
+                meta_parts.push(reporter.clone());
             }
             if let Some(date) = item.disclosed_at.as_deref().or(item.submitted_at.as_deref()) {
-                meta = meta.child(
-                    row()
-                        .gap(4.0)
-                        .center_y()
-                        .child(icon(&icons::CALENDAR, 13.0).color(ui.text3()))
-                        .child(
-                            text(format_date(Some(date)))
-                                .font(ui.ty.caption())
-                                .color(ui.text2()),
-                        ),
-                );
+                meta_parts.push(format_date(Some(date)));
             }
             if let Some(votes) = item.votes {
-                meta = meta.child(
-                    row()
-                        .gap(4.0)
-                        .center_y()
-                        .child(icon(&icons::TRENDING_UP, 13.0).color(ui.text3()))
-                        .child(
-                            text(format!("{votes} vote{}", if votes == 1 { "" } else { "s" }))
-                                .font(ui.ty.caption())
-                                .color(ui.text2()),
-                        ),
+                meta_parts.push(format!("{votes} vote{}", if votes == 1 { "" } else { "s" }));
+            }
+            if !meta_parts.is_empty() {
+                body = body.child(
+                    text(meta_parts.join(" · "))
+                        .font(ui.ty.caption())
+                        .color(ui.text2())
+                        .wrap(),
                 );
             }
-            body = body.child(meta);
             let link = item
                 .url
                 .as_deref()
                 .and_then(hacktivity_url)
                 .unwrap_or_else(|| format!("https://hackerone.com/reports/{}", item.id));
-            body = body.child(
-                button_icon(ui, &icons::EXTERNAL_LINK, "Open on HackerOne", ButtonKind::Secondary, move |s, tx| {
-                    s.open_external(tx, &link);
-                    tx.haptic(Haptic::Selection);
-                }),
-            );
+            body = body.child(button(ui, "Open on HackerOne", ButtonKind::Secondary, move |s, tx| {
+                s.open_external(tx, &link);
+                tx.haptic(Haptic::Selection);
+            }));
             content = content.child(card(ui, body));
         }
     }
 
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
     main.child(scroll_body(ui, content, insets, insets.bottom + S6))
 }
 
-fn intent_color(ui: &Ui, state: &str) -> rune::Color {
+fn intent_color(ui: &Ui, state: &str) -> Color {
     match state {
         "ready_to_submit" => ui.p.mint,
         "pending" => ui.p.warning,
@@ -510,7 +418,7 @@ pub fn intents(s: &State, ui: &Ui, insets: Insets) -> El {
     let mut content = col().w_full().gap(S3);
     if s.intents.is_empty() {
         if s.syncing {
-            content = content.child(card(ui, loading_state(ui, "Loading report intents…")));
+            content = content.child(card(ui, loading_state(ui, "Loading…")));
         } else if let Some(err) = &s.sync_error {
             content = content.child(card(
                 ui,
@@ -528,22 +436,10 @@ pub fn intents(s: &State, ui: &Ui, insets: Insets) -> El {
         } else {
             content = content.child(card(
                 ui,
-                empty_state(
-                    ui,
-                    &icons::CLIPBOARD_LIST,
-                    "No report intents",
-                    "Structured report drafts from HackerOne Report Intents will appear here.",
-                    None,
-                ),
+                empty_state(ui, "No report intents", "Structured drafts will appear here.", None),
             ));
         }
     } else {
-        content = content.child(
-            text("Report intents are HackerOne's structured report drafts. This client is read-only; open HackerOne to continue an intent.")
-                .font(ui.ty.caption())
-                .color(ui.text2())
-                .wrap(),
-        );
         for intent in &s.intents {
             let resolved = s.programs.iter().find(|p| {
                 intent
@@ -622,45 +518,24 @@ pub fn intents(s: &State, ui: &Ui, insets: Insets) -> El {
             let mut actions = row().w_full().gap(S2).flex_wrap().center_y();
             if let Some(report_id) = &intent.report_id {
                 let id = report_id.clone();
-                actions = actions.child(button_icon(
-                    ui,
-                    &icons::FILE_TEXT,
-                    "Open report",
-                    ButtonKind::Secondary,
-                    move |s, tx| {
-                        s.open_report(&id);
-                        tx.haptic(Haptic::Selection);
-                    },
-                ));
+                actions = actions.child(button(ui, "Open report", ButtonKind::Secondary, move |s, tx| {
+                    s.open_report(&id);
+                    tx.haptic(Haptic::Selection);
+                }));
             }
             if let Some(handle) = &program_handle {
                 let h = handle.clone();
-                actions = actions.child(button_icon(
-                    ui,
-                    &icons::LAYOUT_GRID,
-                    "Open program",
-                    ButtonKind::Ghost,
-                    move |s, tx| {
-                        s.open_program(&h);
-                        tx.haptic(Haptic::Selection);
-                    },
-                ));
+                actions = actions.child(button(ui, "Open program", ButtonKind::Ghost, move |s, tx| {
+                    s.open_program(&h);
+                    tx.haptic(Haptic::Selection);
+                }));
             }
             body = body.child(actions);
             content = content.child(card(ui, body));
         }
     }
 
-    content = content.child(
-        text("Report intents are read-only in HackerOne. Submitting or editing an intent requires HackerOne.")
-            .font(ui.ty.caption())
-            .color(ui.text3())
-            .w_full()
-            .align(Align::Center)
-            .wrap(),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }

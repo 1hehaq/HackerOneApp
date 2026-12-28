@@ -2,13 +2,12 @@ use rune::{Align, El, Haptic, HapticOutcome, Tx, col, el, icon, row, text};
 
 use crate::icons;
 use crate::models::*;
-use crate::state::{Sheet, State};
+use crate::state::{PermissionState, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, action_row, avatar, button_icon, card, chip_tab, empty_state,
-    icon_badge, info_row, list_card, refresh_button, row_item, scroll_body, section_header,
-    section_label, setting_row, setting_row_switch, settings_button, stat_tile, status_pill,
-    tab_bar, tag_pill, top_bar,
+    ButtonKind, Insets, action_row, avatar, button, card, chip_tab, divider, empty_state, info_row,
+    list_card, refresh_button, row_item, scroll_body, section_header, section_label, setting_row,
+    setting_row_switch, settings_button, stat_tile, status_pill, tab_bar, tag_pill, top_bar,
 };
 
 use super::common::status_banners;
@@ -36,47 +35,46 @@ fn earning_row(ui: &Ui, e: &Earning) -> El {
                 tx.haptic(Haptic::Selection);
             });
     }
-    r.child(icon_badge(ui, &icons::CIRCLE_DOLLAR_SIGN, ui.p.mint, ui.p.surface2))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(
-                    text(e.program_label())
-                        .font(ui.ty.card_title())
-                        .color(ui.p.text)
-                        .truncate(),
-                )
-                .child(
-                    row()
-                        .gap(S2)
-                        .center_y()
-                        .child(text(e.type_label()).font(ui.ty.label()).color(ui.text3()))
-                        .children(e.report_title.as_ref().map(|t| {
-                            text(t.clone())
-                                .font(ui.ty.caption())
-                                .color(ui.text2())
-                                .truncate()
-                        })),
-                )
-                .child(
-                    text(format_date(e.created_at.as_deref()))
-                        .font(ui.ty.caption())
-                        .color(ui.text3()),
-                ),
-        )
-        .child(
-            col()
-                .items_end()
-                .gap(2.0)
-                .child(text(amount).font(ui.ty.card_title()).color(ui.p.mint))
-                .children(e.report_id.as_ref().map(|id| {
-                    text(format!("#{id}"))
-                        .font(ui.ty.mono_small())
-                        .color(ui.text3())
-                })),
-        )
+    r.child(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(2.0)
+            .child(
+                text(e.program_label())
+                    .font(ui.ty.card_title())
+                    .color(ui.p.text)
+                    .truncate(),
+            )
+            .child(
+                row()
+                    .gap(S2)
+                    .center_y()
+                    .child(text(e.type_label()).font(ui.ty.label()).color(ui.text3()))
+                    .children(e.report_title.as_ref().map(|t| {
+                        text(t.clone())
+                            .font(ui.ty.caption())
+                            .color(ui.text2())
+                            .truncate()
+                    })),
+            )
+            .child(
+                text(format_date(e.created_at.as_deref()))
+                    .font(ui.ty.caption())
+                    .color(ui.text3()),
+            ),
+    )
+    .child(
+        col()
+            .items_end()
+            .gap(2.0)
+            .child(text(amount).font(ui.ty.card_title()).color(ui.p.mint))
+            .children(e.report_id.as_ref().map(|id| {
+                text(format!("#{id}"))
+                    .font(ui.ty.mono_small())
+                    .color(ui.text3())
+            })),
+    )
 }
 
 fn payout_row(ui: &Ui, p: &Payout) -> El {
@@ -151,7 +149,6 @@ fn payout_row(ui: &Ui, p: &Payout) -> El {
         .py(S3)
         .gap(S3)
         .center_y()
-        .child(icon_badge(ui, &icons::BANKNOTE, ui.accent_text(), ui.p.surface2))
         .child(body)
 }
 
@@ -173,7 +170,7 @@ pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
             col()
                 .w_full()
                 .gap(S3)
-                .child(section_label(ui, "Available balance"))
+                .child(section_label(ui, "Available"))
                 .child(text(balance).font(ui.ty.display()).color(ui.p.text).truncate())
                 .child(
                     row()
@@ -187,11 +184,11 @@ pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
                                 .child(
                                     text(total_earned)
                                         .font(ui.ty.card_title())
-                                        .color(ui.p.mint)
+                                        .color(ui.p.text)
                                         .truncate(),
                                 )
                                 .child(
-                                    text("Total earnings")
+                                    text("Earned")
                                         .font(ui.ty.caption())
                                         .color(ui.text2()),
                                 ),
@@ -208,7 +205,7 @@ pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
                                         .truncate(),
                                 )
                                 .child(
-                                    text("Total payouts")
+                                    text("Paid out")
                                         .font(ui.ty.caption())
                                         .color(ui.text2()),
                                 ),
@@ -224,26 +221,13 @@ pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
                 ui,
                 "Earnings",
                 Some(
-                    text(format!(
-                        "{} entr{}",
-                        s.earnings.len(),
-                        if s.earnings.len() == 1 { "y" } else { "ies" }
-                    ))
+                    text(format!("{}", s.earnings.len()))
                         .font(ui.ty.caption())
                         .color(ui.text3()),
                 ),
             ))
             .child(if s.earnings.is_empty() {
-                card(
-                    ui,
-                    empty_state(
-                        ui,
-                        &icons::CIRCLE_DOLLAR_SIGN,
-                        "No earnings yet",
-                        "Bounties, retests, and pentest earnings will appear here.",
-                        None,
-                    ),
-                )
+                card(ui, empty_state(ui, "No earnings yet", "Bounties will appear here.", None))
             } else {
                 list_card(ui, s.earnings.iter().map(|e| earning_row(ui, e)).collect())
             }),
@@ -257,41 +241,19 @@ pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
                 ui,
                 "Payouts",
                 Some(
-                    text(format!(
-                        "{} payout{}",
-                        s.payouts.len(),
-                        if s.payouts.len() == 1 { "" } else { "s" }
-                    ))
+                    text(format!("{}", s.payouts.len()))
                         .font(ui.ty.caption())
                         .color(ui.text3()),
                 ),
             ))
             .child(if s.payouts.is_empty() {
-                card(
-                    ui,
-                    empty_state(
-                        ui,
-                        &icons::BANKNOTE,
-                        "No payouts yet",
-                        "Payouts will appear here with their status, provider, and reference.",
-                        None,
-                    ),
-                )
+                card(ui, empty_state(ui, "No payouts yet", "Payouts will appear here.", None))
             } else {
                 list_card(ui, s.payouts.iter().map(|p| payout_row(ui, p)).collect())
             }),
     );
 
-    content = content.child(
-        text("Earnings and payouts are read from your HackerOne account. Payout timing is controlled by HackerOne.")
-            .font(ui.ty.caption())
-            .color(ui.text3())
-            .w_full()
-            .align(Align::Center)
-            .wrap(),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
@@ -380,13 +342,7 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
         }
         let mut meta = row().w_full().gap(S3).flex_wrap().center_y();
         if let Some(loc) = &p.location {
-            meta = meta.child(
-                row()
-                    .gap(4.0)
-                    .center_y()
-                    .child(icon(&icons::MAP_PIN, 14.0).color(ui.text3()))
-                    .child(text(loc.clone()).font(ui.ty.caption()).color(ui.text2())),
-            );
+            meta = meta.child(text(loc.clone()).font(ui.ty.caption()).color(ui.text2()));
         }
         if let Some(web) = &p.website {
             let web_url = if web.starts_with("http://") || web.starts_with("https://") {
@@ -397,7 +353,6 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
             let web_label = web.clone();
             meta = meta.child(
                 row()
-                    .gap(4.0)
                     .center_y()
                     .focusable(true)
                     .role("button")
@@ -407,21 +362,14 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
                         s.open_external(tx, &web_url);
                         tx.haptic(Haptic::Selection);
                     })
-                    .child(icon(&icons::LINK, 14.0).color(ui.text3()))
                     .child(text(web.clone()).font(ui.ty.caption()).color(ui.accent_text()).truncate()),
             );
         }
         if let Some(created) = &p.created_at {
             meta = meta.child(
-                row()
-                    .gap(4.0)
-                    .center_y()
-                    .child(icon(&icons::CALENDAR, 14.0).color(ui.text3()))
-                    .child(
-                        text(format!("Joined {}", format_date(Some(created))))
-                            .font(ui.ty.caption())
-                            .color(ui.text2()),
-                    ),
+                text(format!("Joined {}", format_date(Some(created))))
+                    .font(ui.ty.caption())
+                    .color(ui.text2()),
             );
         }
         hero = hero.child(meta);
@@ -453,16 +401,16 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
                         .w_full()
                         .gap(S3)
                         .items_stretch()
-                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, "Reputation", &rep, ui.accent_text())))
-                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, "Rank", &rank, ui.p.pink))),
+                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, "Reputation", &rep, ui.p.text)))
+                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, "Rank", &rank, ui.p.text))),
                 )
                 .child(
                     row()
                         .w_full()
                         .gap(S3)
                         .items_stretch()
-                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, &signal_label, &signal, ui.p.mint)))
-                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, &impact_label, &impact, ui.p.warning))),
+                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, &signal_label, &signal, ui.p.text)))
+                        .child(el().grow(1.0).min_w(0.0).child(stat_tile(ui, &impact_label, &impact, ui.p.text))),
                 ),
         );
     }
@@ -470,12 +418,12 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     let mut links = Vec::new();
     links.push(row_item(
         ui,
-        Some(icon_badge(ui, &icons::WALLET, ui.p.mint, ui.p.surface2)),
+        None,
         "Earnings",
         Some(if let Some(b) = s.balance {
-            format!("Balance {}", format_money(b, "USD"))
+            format_money(b, "USD")
         } else {
-            "Balance, earnings, and payouts".to_string()
+            "Balance and payouts".to_string()
         }),
         None,
         |s, tx| {
@@ -485,7 +433,7 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     ));
     links.push(row_item(
         ui,
-        Some(icon_badge(ui, &icons::MAIL, ui.p.pink, ui.p.surface2)),
+        None,
         "Invitations",
         Some(format!(
             "{} invitation{}",
@@ -500,7 +448,7 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     ));
     links.push(row_item(
         ui,
-        Some(icon_badge(ui, &icons::NEWSPAPER, ui.accent_text(), ui.p.surface2)),
+        None,
         "Hacktivity",
         Some(format!(
             "{} recent disclosure{}",
@@ -515,7 +463,7 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     ));
     links.push(row_item(
         ui,
-        Some(icon_badge(ui, &icons::CLIPBOARD_LIST, ui.p.info, ui.p.surface2)),
+        None,
         "Report intents",
         Some(format!(
             "{} intent{}",
@@ -530,9 +478,9 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     ));
     links.push(row_item(
         ui,
-        Some(icon_badge(ui, &icons::SETTINGS, ui.text2(), ui.p.surface2)),
+        None,
         "Settings",
-        Some("Appearance, notifications, privacy, accessibility".to_string()),
+        None,
         None,
         |s, tx| {
             s.open_settings();
@@ -541,9 +489,9 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     ));
     links.push(row_item(
         ui,
-        Some(icon_badge(ui, &icons::INFO, ui.text2(), ui.p.surface2)),
-        "About HackerOne",
-        Some("Version, privacy, and open-source licenses".to_string()),
+        None,
+        "About",
+        None,
         None,
         |s, tx| {
             s.open_about();
@@ -552,16 +500,7 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     ));
     content = content.child(list_card(ui, links));
 
-    content = content.child(
-        text("Independent, unofficial client. Not affiliated with HackerOne.")
-            .font(ui.ty.caption())
-            .color(ui.text3())
-            .w_full()
-            .align(Align::Center)
-            .wrap(),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
@@ -594,7 +533,6 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
     let account = col()
         .w_full()
         .gap(S3)
-        .child(section_label(ui, "Account"))
         .child(
             row()
                 .w_full()
@@ -613,9 +551,9 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                                 .truncate(),
                         )
                         .child(
-                            text("Connected with API token")
-                            .font(ui.ty.caption())
-                            .color(ui.text2()),
+                            text("Connected")
+                                .font(ui.ty.caption())
+                                .color(ui.text2()),
                         ),
                 ),
         )
@@ -624,20 +562,14 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                 .w_full()
                 .gap(S2)
                 .child(
-                    button_icon(
-                        ui,
-                        &icons::KEY_ROUND,
-                        "Reconnect",
-                        ButtonKind::Secondary,
-                        |s, tx| {
-                            s.open_connect();
-                            tx.haptic(Haptic::Selection);
-                        },
-                    )
+                    button(ui, "Reconnect", ButtonKind::Secondary, |s, tx| {
+                        s.open_connect();
+                        tx.haptic(Haptic::Selection);
+                    })
                     .grow(1.0),
                 )
                 .child(
-                    button_icon(ui, &icons::LOG_OUT, "Disconnect", ButtonKind::Danger, |s, tx| {
+                    button(ui, "Disconnect", ButtonKind::Secondary, |s, tx| {
                         s.sheet = Some(Sheet::DisconnectConfirm);
                         tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
                     })
@@ -659,46 +591,50 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                 .child(theme_chip(ui, "Dark", "dark", &s.settings.theme))
                 .child(theme_chip(ui, "Light", "light", &s.settings.theme))
                 .child(theme_chip(ui, "System", "system", &s.settings.theme)),
-        )
-        .child(
-            text("Dark is the default. System follows your device appearance.")
-                .font(ui.ty.caption())
-                .color(ui.text2())
-                .wrap(),
         );
     content = content.child(card(ui, appearance));
 
     let permission_trailing = if s.notification_permission.allowed() {
         status_pill(ui, s.notification_permission.label(), ui.p.mint)
-    } else if s.notification_permission == crate::state::PermissionState::Requesting {
+    } else if s.notification_permission == PermissionState::Requesting {
         status_pill(ui, "Requesting…", ui.p.warning)
-    } else if s.notification_permission == crate::state::PermissionState::Denied {
+    } else if s.notification_permission == PermissionState::Denied {
         status_pill(ui, "Blocked", ui.danger_text())
-    } else if s.notification_permission == crate::state::PermissionState::Unavailable {
+    } else if s.notification_permission == PermissionState::Unavailable {
         status_pill(ui, "Unavailable", ui.text3())
     } else {
         status_pill(ui, "Not asked", ui.p.warning)
     };
     let notifications = col()
         .w_full()
-        .gap(S3)
+        .gap(S2)
         .child(section_label(ui, "Notifications"))
         .child(setting_row_switch(
             ui,
-            &icons::BELL,
             "Local notifications",
-            Some("Post on-device notifications for new activity while the app is open."),
+            Some("While the app is open"),
             s.settings.notifications_enabled,
             |s, tx| {
                 s.set_notifications_enabled(!s.settings.notifications_enabled);
                 tx.haptic(Haptic::Selection);
             },
         ))
+        .child(divider(ui))
         .child(setting_row(
             ui,
-            &icons::SHIELD_CHECK,
-            "Notification permission",
-            Some(s.notification_permission.label()),
+            "Send test notification",
+            None,
+            text("Send").font(ui.ty.caption_medium()).color(ui.accent_text()),
+            |s, tx| {
+                s.post_test_notification();
+                tx.haptic(Haptic::Selection);
+            },
+        ))
+        .child(divider(ui))
+        .child(setting_row(
+            ui,
+            "Permission",
+            None,
             permission_trailing,
             |s, tx| {
                 if !s.notification_permission.allowed() {
@@ -707,12 +643,13 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                 tx.haptic(Haptic::Selection);
             },
         ))
+        .child(divider(ui))
         .child(
             col()
                 .w_full()
                 .gap(S2)
                 .child(
-                    text("Check for new activity")
+                    text("Check every")
                         .font(ui.ty.card_title())
                         .color(ui.p.text),
                 )
@@ -727,48 +664,42 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                         .child(poll_chip(ui, "1m", 60, s.poll_seconds()))
                         .child(poll_chip(ui, "2m", 120, s.poll_seconds()))
                         .child(poll_chip(ui, "5m", 300, s.poll_seconds())),
-                )
-                .child(
-                    text("Polling runs only while HackerOne is open. HackerOne does not provide remote push for personal API tokens.")
-                        .font(ui.ty.caption())
-                        .color(ui.text2())
-                        .wrap(),
                 ),
         );
     content = content.child(card(ui, notifications));
 
     let mut privacy = col()
         .w_full()
-        .gap(S3)
-        .child(section_label(ui, "Privacy & security"))
+        .gap(S2)
+        .child(section_label(ui, "Privacy"))
         .child(setting_row_switch(
             ui,
-            &icons::LOCK,
             "App lock",
-            Some("Require device authentication when returning to the app."),
+            None,
             s.settings.lock_enabled,
             |s, tx| {
                 s.set_lock_enabled(!s.settings.lock_enabled, tx);
                 tx.haptic(Haptic::Selection);
             },
         ))
+        .child(divider(ui))
         .child(setting_row_switch(
             ui,
-            &icons::EYE_OFF,
             "Block screen capture",
-            Some("Android: hide content from screenshots and the recents preview."),
+            None,
             s.settings.capture_block,
             |s, tx| {
                 s.set_capture_block(!s.settings.capture_block);
                 tx.haptic(Haptic::Selection);
             },
         ))
+        .child(divider(ui))
         .child(info_row(ui, "Token storage", "OS credential store"))
         .child(info_row(ui, "Local cache", "Encrypted at rest"))
         .child(info_row(ui, "Privacy cover", "On when backgrounded"));
     if s.settings.lock_enabled {
         privacy = privacy.child(
-            button_icon(ui, &icons::LOCK, "Lock now", ButtonKind::Secondary, |s, tx| {
+            button(ui, "Lock now", ButtonKind::Secondary, |s, tx| {
                 s.lock_now();
                 tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
             }),
@@ -778,57 +709,44 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
 
     let accessibility = col()
         .w_full()
-        .gap(S3)
+        .gap(S2)
         .child(section_label(ui, "Accessibility"))
         .child(setting_row_switch(
             ui,
-            &icons::ACTIVITY,
             "Reduce motion",
-            Some("Shorten transitions and disable springy movement."),
+            None,
             s.settings.reduce_motion,
             |s, tx| {
                 s.set_reduce_motion(!s.settings.reduce_motion);
                 tx.haptic(Haptic::Selection);
             },
         ))
+        .child(divider(ui))
         .child(setting_row_switch(
             ui,
-            &icons::SHRINK,
             "Compact layout",
-            Some("Tighter spacing for denser lists and cards."),
+            None,
             s.settings.compact,
             |s, tx| {
                 s.set_compact(!s.settings.compact);
                 tx.haptic(Haptic::Selection);
             },
         ))
-        .child(info_row(ui, "Text size", "Follows system text size (90–130%)"));
+        .child(divider(ui))
+        .child(info_row(ui, "Text size", "System 90–130%"));
     content = content.child(card(ui, accessibility));
 
     let data = col()
         .w_full()
         .gap(S2)
         .child(section_label(ui, "Data"))
+        .child(action_row(ui, "Clear local cache", ui.p.warning, None, |s, tx| {
+            s.clear_cache();
+            tx.haptic(Haptic::Notify(HapticOutcome::Success));
+        }))
+        .child(divider(ui))
         .child(action_row(
             ui,
-            &icons::TRASH_2,
-            "Clear local cache",
-            ui.p.warning,
-            None,
-            |s, tx| {
-                s.clear_cache();
-                tx.haptic(Haptic::Notify(HapticOutcome::Success));
-            },
-        ))
-        .child(
-            text("Clearing the cache removes locally stored reports, programs, notifications, and profile data. Your API token stays connected.")
-                .font(ui.ty.caption())
-                .color(ui.text2())
-                .wrap(),
-        )
-        .child(action_row(
-            ui,
-            &icons::LOG_OUT,
             "Disconnect and erase local data",
             ui.danger_text(),
             None,
@@ -843,32 +761,19 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
         .w_full()
         .gap(S2)
         .child(section_label(ui, "About"))
-        .child(action_row(
-            ui,
-            &icons::INFO,
-            "About HackerOne",
-            ui.accent_text(),
-            None,
-            |s, tx| {
-                s.open_about();
-                tx.haptic(Haptic::Selection);
-            },
-        ))
-        .child(action_row(
-            ui,
-            &icons::BOOK_OPEN,
-            "Open source licenses",
-            ui.text2(),
-            None,
-            |s, tx| {
-                s.sheet = Some(Sheet::About);
-                tx.haptic(Haptic::Selection);
-            },
-        ));
+        .child(action_row(ui, "About HackerOne", ui.accent_text(), None, |s, tx| {
+            s.open_about();
+            tx.haptic(Haptic::Selection);
+        }))
+        .child(divider(ui))
+        .child(action_row(ui, "Open source licenses", ui.text2(), None, |s, tx| {
+            s.sheet = Some(Sheet::About);
+            tx.haptic(Haptic::Selection);
+        }));
     content = content.child(card(ui, about));
 
     content = content.child(
-        text("HackerOne 0.1.0 · Independent, unofficial client")
+        text("HackerOne 0.2.0")
             .font(ui.ty.caption())
             .color(ui.text3())
             .w_full()
@@ -876,7 +781,7 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
             .wrap(),
     );
 
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
@@ -893,107 +798,54 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
             col()
                 .w_full()
                 .items_center()
-                .gap(S3)
+                .gap(S2)
                 .py(S2)
                 .child(
                     el()
-                        .size(72.0, 72.0)
-                        .radius(R_XL)
+                        .size(64.0, 64.0)
+                        .radius(R_LG)
                         .fill(ui.p.accent)
                         .center()
-                        .child(icon(&icons::HACKERONE_MARK, 44.0).color(ui.p.on_accent)),
+                        .child(icon(&icons::HACKERONE_MARK, 40.0).color(ui.p.on_accent)),
                 )
                 .child(text("HackerOne").font(ui.ty.title()).color(ui.p.text))
                 .child(
-                    text("Version 0.1.0")
+                    text("Version 0.2.0")
                         .font(ui.ty.mono_small())
                         .color(ui.text3()),
-                )
-                .child(
-                    text("A fast, focused, independent HackerOne client built with Rune.")
-                        .font(ui.ty.body_small())
-                        .color(ui.text2())
-                        .align(Align::Center)
-                        .wrap(),
                 ),
         );
 
     content = content.child(card(
         ui,
-        row()
+        col()
             .w_full()
-            .gap(S3)
-            .items_start()
-            .child(icon(&icons::INFO, 20.0).color(ui.p.info))
+            .gap(S2)
+            .child(text("Independent and unofficial").font(ui.ty.card_title()).color(ui.p.text))
             .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(S2)
-                    .child(text("Independent and unofficial").font(ui.ty.card_title()).color(ui.p.text))
-                    .child(
-                        text("This app is an independent, unofficial client and is not affiliated with, endorsed by, or sponsored by HackerOne. HackerOne is a trademark of its owner. You use your own API token and are responsible for complying with HackerOne's terms and each program's policy.")
-                            .font(ui.ty.caption())
-                            .color(ui.text2())
-                            .wrap(),
-                    ),
+                text("Not affiliated with, endorsed by, or sponsored by HackerOne. HackerOne is a trademark of its owner. You use your own API token and are responsible for complying with HackerOne's terms and each program's policy.")
+                    .font(ui.ty.caption())
+                    .color(ui.text2())
+                    .wrap(),
             ),
     ));
-
-    let mut does = col()
-        .w_full()
-        .gap(S2)
-        .child(section_label(ui, "What it does"));
-    for line in [
-        "Read-first inbox with needs-action, open, and resolved filters",
-        "Report timelines, attachments, bounties, and structured scope",
-        "Program scope, rewards, policy, updates, weaknesses, and custom fields",
-        "Local notifications while the app is open, with unread tracking",
-        "Earnings, payouts, invitations, hacktivity, report intents, and profile",
-    ] {
-        does = does.child(
-            row()
-                .w_full()
-                .gap(S2)
-                .items_start()
-                .child(icon(&icons::CHECK, 15.0).color(ui.p.mint))
-                .child(
-                    text(line)
-                        .font(ui.ty.caption())
-                        .color(ui.text2())
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .wrap(),
-                ),
-        );
-    }
-    content = content.child(card(ui, does));
 
     let mut privacy = col()
         .w_full()
         .gap(S2)
         .child(section_label(ui, "Privacy"));
     for line in [
-        "API token stored in the operating system credential store",
-        "Local cache encrypted at rest with a device-bound key",
-        "No developer backend, analytics, or telemetry",
-        "No third-party AI processing of report content",
-        "Requests go directly to api.hackerone.com over HTTPS",
+        "Token stored in the OS credential store",
+        "Local cache encrypted at rest",
+        "No backend, analytics, or telemetry",
+        "No third-party AI processing",
+        "Requests go directly to api.hackerone.com",
     ] {
         privacy = privacy.child(
-            row()
-                .w_full()
-                .gap(S2)
-                .items_start()
-                .child(icon(&icons::SHIELD_CHECK, 15.0).color(ui.p.mint))
-                .child(
-                    text(line)
-                        .font(ui.ty.caption())
-                        .color(ui.text2())
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .wrap(),
-                ),
+            text(line)
+                .font(ui.ty.caption())
+                .color(ui.text2())
+                .wrap(),
         );
     }
     content = content.child(card(ui, privacy));
@@ -1008,7 +860,7 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(info_row(ui, "Body type", "Onest (SIL OFL)"))
         .child(info_row(ui, "Mono type", "Martian Mono (SIL OFL)"))
         .child(
-            button_icon(ui, &icons::BOOK_OPEN, "Open source licenses", ButtonKind::Secondary, |s, tx| {
+            button(ui, "Open source licenses", ButtonKind::Secondary, |s, tx| {
                 s.sheet = Some(Sheet::About);
                 tx.haptic(Haptic::Selection);
             }),
@@ -1018,43 +870,25 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
     let mut limits = col()
         .w_full()
         .gap(S2)
-        .child(section_label(ui, "Current limits"));
+        .child(section_label(ui, "Limits"));
     for line in [
-        "Read-only: report submission, comments, and state changes are not included",
-        "Local notifications only; no remote push while the app is closed",
-        "Polling runs only while HackerOne is open",
+        "Read-only: no submissions, comments, or state changes",
+        "Local notifications only; no remote push when closed",
+        "Polling runs only while the app is open",
         "Attachments open in your browser",
-        "App lock is Android-only in the pinned Rune revision; desktop and iOS show it as unavailable",
+        "App lock is Android-only in the pinned Rune revision",
         "iOS builds require macOS and Xcode",
     ] {
         limits = limits.child(
-            row()
-                .w_full()
-                .gap(S2)
-                .items_start()
-                .child(icon(&icons::MINUS, 15.0).color(ui.text3()))
-                .child(
-                    text(line)
-                        .font(ui.ty.caption())
-                        .color(ui.text2())
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .wrap(),
-                ),
+            text(line)
+                .font(ui.ty.caption())
+                .color(ui.text2())
+                .wrap(),
         );
     }
     content = content.child(card(ui, limits));
 
-    content = content.child(
-        text("Independent, unofficial client. Not affiliated with HackerOne.")
-            .font(ui.ty.caption())
-            .color(ui.text3())
-            .w_full()
-            .align(Align::Center)
-            .wrap(),
-    );
-
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }

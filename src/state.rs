@@ -1,6 +1,7 @@
 //! Application state, navigation, sync, notifications, deep links, and privacy controls.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -112,8 +113,26 @@ pub enum InboxFilter {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InboxSort {
     Recent,
-    Submitted,
+    Newest,
+    Oldest,
     Bounty,
+    Severity,
+    Status,
+    Title,
+}
+
+impl InboxSort {
+    pub fn label(self) -> &'static str {
+        match self {
+            InboxSort::Recent => "Recently updated",
+            InboxSort::Newest => "Newest submission",
+            InboxSort::Oldest => "Oldest submission",
+            InboxSort::Bounty => "Highest bounty",
+            InboxSort::Severity => "Highest severity",
+            InboxSort::Status => "Status",
+            InboxSort::Title => "Title A–Z",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +141,31 @@ pub enum ProgramFilter {
     Bounties,
     Bookmarked,
     Gateway,
+    OpenScope,
+    FastPayouts,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramSort {
+    Name,
+    Newest,
+    Reports,
+    Earned,
+    Bookmarked,
+    Gateway,
+}
+
+impl ProgramSort {
+    pub fn label(self) -> &'static str {
+        match self {
+            ProgramSort::Name => "Name A–Z",
+            ProgramSort::Newest => "Newest",
+            ProgramSort::Reports => "Most reports",
+            ProgramSort::Earned => "Highest earned",
+            ProgramSort::Bookmarked => "Bookmarked first",
+            ProgramSort::Gateway => "Gateway first",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +209,7 @@ pub enum ScopeFilter {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sheet {
     Sort,
+    ProgramSort,
     ReportActions(String),
     ProgramActions(String),
     TokenHelp,
@@ -218,6 +263,10 @@ pub enum AppEvent {
         handle: String,
         result: ProgramExtras,
     },
+    LogoLoaded {
+        url: String,
+        result: Result<Vec<u8>, String>,
+    },
 }
 
 pub struct State {
@@ -252,6 +301,7 @@ pub struct State {
 
     pub syncing: bool,
     pub sync_error: Option<ApiError>,
+    pub notifications_error: Option<ApiError>,
     pub auth_expired: bool,
     pub last_sync: Option<u64>,
     pub notifications_seeded: bool,
@@ -282,6 +332,7 @@ pub struct State {
     pub inbox_filter: InboxFilter,
     pub inbox_sort: InboxSort,
     pub program_filter: ProgramFilter,
+    pub program_sort: ProgramSort,
     pub notification_filter: NotificationFilter,
     pub search_tab: SearchTab,
     pub program_tab: ProgramTab,
@@ -299,8 +350,12 @@ pub struct State {
     pub connecting: bool,
     pub online: bool,
     pub capture_applied: Option<bool>,
+    pub chrome_applied: Option<bool>,
     pub image_cache: Option<ImageCache>,
     pub dither: Option<Image>,
+    pub logo_images: HashMap<String, Image>,
+    pub logo_loading: HashSet<String>,
+    pub logo_failed: HashSet<String>,
 }
 
 impl State {
@@ -338,6 +393,7 @@ impl State {
             program_errors: HashMap::new(),
             syncing: false,
             sync_error: None,
+            notifications_error: None,
             auth_expired: false,
             last_sync: None,
             notifications_seeded: false,
@@ -364,6 +420,7 @@ impl State {
             inbox_filter: InboxFilter::All,
             inbox_sort: InboxSort::Recent,
             program_filter: ProgramFilter::All,
+            program_sort: ProgramSort::Name,
             notification_filter: NotificationFilter::All,
             search_tab: SearchTab::Reports,
             program_tab: ProgramTab::Overview,
@@ -380,8 +437,12 @@ impl State {
             connecting: false,
             online: true,
             capture_applied: None,
+            chrome_applied: None,
             image_cache: None,
             dither: None,
+            logo_images: HashMap::new(),
+            logo_loading: HashSet::new(),
+            logo_failed: HashSet::new(),
         }
     }
 
@@ -431,7 +492,9 @@ impl State {
             AppEvent::Boot { session, cache, pending, settings } => {
                 self.booting = false;
                 self.settings = settings;
-                apply_chrome(tx, &self.settings.theme);
+                let force_light = self.chrome_force_light();
+                apply_chrome(tx, &self.settings.theme, force_light);
+                self.chrome_applied = Some(force_light);
                 self.apply_capture_block();
                 if let Some(route) = pending {
                     self.pending_route = Some(route);
@@ -541,13 +604,14 @@ impl State {
                         self.post_new_notifications(&list, first);
                         self.notifications = list;
                         self.notifications_seeded = true;
+                        self.notifications_error = None;
                         any_ok = true;
                     }
                     Err(e) => {
                         if e.kind == ErrorKind::Unauthorized {
                             unauthorized = true;
                         }
-                        first_err.get_or_insert(e);
+                        self.notifications_error = Some(e);
                     }
                 }
                 match balance {
@@ -647,6 +711,20 @@ impl State {
                     self.persist();
                 }
             }
+            AppEvent::LogoLoaded { url, result } => {
+                self.logo_loading.remove(&url);
+                match result {
+                    Ok(bytes) => {
+                        if let Some(cache) = &self.image_cache {
+                            let image = cache.load(bytes);
+                            self.logo_images.insert(url, image);
+                        }
+                    }
+                    Err(_) => {
+                        self.logo_failed.insert(url);
+                    }
+                }
+            }
             AppEvent::ReportLoaded { generation, id, result } => {
                 if generation != self.generation || !self.connected {
                     return;
@@ -704,6 +782,32 @@ impl State {
 
     pub fn poll_seconds(&self) -> u64 {
         self.settings.poll_seconds.clamp(15, 300)
+    }
+
+    pub fn logo_image(&self, url: &str) -> Option<&Image> {
+        self.logo_images.get(url)
+    }
+
+    pub fn request_logo(&mut self, url: &str) {
+        let url = url.trim();
+        if url.is_empty()
+            || self.logo_images.contains_key(url)
+            || self.logo_loading.contains(url)
+            || self.logo_failed.contains(url)
+        {
+            return;
+        }
+        self.logo_loading.insert(url.to_string());
+        let handle = self.handle.clone();
+        let url_owned = url.to_string();
+        let url_event = url_owned.clone();
+        let _ = rune::task::spawn("researcher-logo", move || {
+            let result = fetch_logo(&url_owned);
+            handle.update(move |s, tx| {
+                s.apply_event(AppEvent::LogoLoaded { url: url_event, result }, tx);
+                tx.instant();
+            });
+        });
     }
 
     pub fn start_sync(&mut self) {
@@ -945,6 +1049,7 @@ impl State {
         self.program_errors.clear();
         self.syncing = false;
         self.sync_error = None;
+        self.notifications_error = None;
         self.auth_expired = false;
         self.last_sync = None;
         self.notifications_seeded = false;
@@ -953,6 +1058,7 @@ impl State {
         self.inbox_filter = InboxFilter::All;
         self.inbox_sort = InboxSort::Recent;
         self.program_filter = ProgramFilter::All;
+        self.program_sort = ProgramSort::Name;
         self.notification_filter = NotificationFilter::All;
         self.search_tab = SearchTab::Reports;
         self.program_tab = ProgramTab::Overview;
@@ -971,6 +1077,9 @@ impl State {
         self.next_poll_at = 0;
         self.program_tabs.clear();
         self.program_scope_filters.clear();
+        self.logo_images.clear();
+        self.logo_loading.clear();
+        self.logo_failed.clear();
     }
 
     pub fn disconnect(&mut self) {
@@ -1058,6 +1167,15 @@ impl State {
     fn restore_program_view(&mut self, handle: &str) {
         self.program_tab = self.program_tabs.get(handle).copied().unwrap_or(ProgramTab::Overview);
         self.scope_filter = self.program_scope_filters.get(handle).copied().unwrap_or(ScopeFilter::All);
+    }
+
+    pub fn tap_tab(&mut self, tab: Tab, tx: &mut Tx) {
+        if self.tab == tab && self.screen == Self::tab_root(tab) && self.stack.is_empty() {
+            self.sheet = None;
+            tx.scroll_to_instant("scroll-body", 0.0, 0.0);
+        } else {
+            self.open_tab(tab);
+        }
     }
 
     pub fn open_tab(&mut self, tab: Tab) {
@@ -1348,6 +1466,28 @@ impl State {
         let _ = rune_notify::post(&notif);
     }
 
+    pub fn post_test_notification(&mut self) {
+        if !self.settings.notifications_enabled {
+            self.settings.notifications_enabled = true;
+            self.persist_settings();
+        }
+        if !self.notification_permission.allowed() {
+            self.request_notification_permission();
+            self.toast("Allow notifications, then tap again", ToastKind::Info);
+            return;
+        }
+        let notif = rune_notify::Notification::new("researcher-test", "HackerOne")
+            .body("Test notification — new activity alerts are working.")
+            .info("route", "notifications")
+            .group("researcher-notifications")
+            .urgency(rune_notify::Urgency::Normal);
+        if rune_notify::post(&notif) {
+            self.toast("Test notification sent", ToastKind::Success);
+        } else {
+            self.toast("Could not post notification", ToastKind::Error);
+        }
+    }
+
     pub fn request_notification_permission(&mut self) {
         if self.notification_permission == PermissionState::Requesting {
             return;
@@ -1417,9 +1557,7 @@ impl State {
         self.reports.iter().filter(|r| r.needs_action()).count()
     }
 
-    pub fn open_count(&self) -> usize {
-        self.reports.iter().filter(|r| r.is_open()).count()
-    }
+
 
     pub fn total_earnings(&self) -> f64 {
         self.earnings.iter().map(|e| e.amount).sum()
@@ -1476,16 +1614,42 @@ impl State {
                     .unwrap_or(0)
                     .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
             }),
-            InboxSort::Submitted => list.sort_by(|a, b| {
+            InboxSort::Newest => list.sort_by(|a, b| {
                 parse_timestamp(b.submitted_at.as_deref().unwrap_or(""))
                     .unwrap_or(0)
                     .cmp(&parse_timestamp(a.submitted_at.as_deref().unwrap_or("")).unwrap_or(0))
+            }),
+            InboxSort::Oldest => list.sort_by(|a, b| {
+                parse_timestamp(a.submitted_at.as_deref().unwrap_or(""))
+                    .unwrap_or(i64::MAX)
+                    .cmp(&parse_timestamp(b.submitted_at.as_deref().unwrap_or("")).unwrap_or(i64::MAX))
             }),
             InboxSort::Bounty => list.sort_by(|a, b| {
                 b.bounty_amount
                     .unwrap_or(0.0)
                     .partial_cmp(&a.bounty_amount.unwrap_or(0.0))
                     .unwrap_or(std::cmp::Ordering::Equal)
+            }),
+            InboxSort::Severity => list.sort_by(|a, b| {
+                severity_rank(b.severity_rating.as_deref())
+                    .cmp(&severity_rank(a.severity_rating.as_deref()))
+                    .then_with(|| {
+                        parse_timestamp(b.activity_at().unwrap_or(""))
+                            .unwrap_or(0)
+                            .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
+                    })
+            }),
+            InboxSort::Status => list.sort_by(|a, b| {
+                report_state_rank(&a.state)
+                    .cmp(&report_state_rank(&b.state))
+                    .then_with(|| {
+                        parse_timestamp(b.activity_at().unwrap_or(""))
+                            .unwrap_or(0)
+                            .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
+                    })
+            }),
+            InboxSort::Title => list.sort_by(|a, b| {
+                a.title.to_lowercase().cmp(&b.title.to_lowercase())
             }),
         }
         list
@@ -1501,6 +1665,8 @@ impl State {
                 ProgramFilter::Bounties => p.offers_bounties,
                 ProgramFilter::Bookmarked => p.bookmarked,
                 ProgramFilter::Gateway => p.gateway,
+                ProgramFilter::OpenScope => p.open_scope,
+                ProgramFilter::FastPayouts => p.fast_payments,
             })
             .filter(|p| {
                 q.is_empty()
@@ -1509,7 +1675,40 @@ impl State {
             })
             .cloned()
             .collect();
-        list.sort_by(|a, b| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()));
+        match self.program_sort {
+            ProgramSort::Name => list.sort_by(|a, b| {
+                a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase())
+            }),
+            ProgramSort::Newest => list.sort_by(|a, b| {
+                parse_timestamp(b.started_accepting_at.as_deref().unwrap_or(""))
+                    .unwrap_or(0)
+                    .cmp(&parse_timestamp(a.started_accepting_at.as_deref().unwrap_or("")).unwrap_or(0))
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Reports => list.sort_by(|a, b| {
+                b.number_of_reports_for_user
+                    .unwrap_or(0)
+                    .cmp(&a.number_of_reports_for_user.unwrap_or(0))
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Earned => list.sort_by(|a, b| {
+                b.bounty_earned_for_user
+                    .unwrap_or(0.0)
+                    .partial_cmp(&a.bounty_earned_for_user.unwrap_or(0.0))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Bookmarked => list.sort_by(|a, b| {
+                b.bookmarked
+                    .cmp(&a.bookmarked)
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Gateway => list.sort_by(|a, b| {
+                b.gateway
+                    .cmp(&a.gateway)
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+        }
         list
     }
 
@@ -1571,7 +1770,40 @@ impl State {
             })
             .cloned()
             .collect();
-        list.sort_by(|a, b| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()));
+        match self.program_sort {
+            ProgramSort::Name => list.sort_by(|a, b| {
+                a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase())
+            }),
+            ProgramSort::Newest => list.sort_by(|a, b| {
+                parse_timestamp(b.started_accepting_at.as_deref().unwrap_or(""))
+                    .unwrap_or(0)
+                    .cmp(&parse_timestamp(a.started_accepting_at.as_deref().unwrap_or("")).unwrap_or(0))
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Reports => list.sort_by(|a, b| {
+                b.number_of_reports_for_user
+                    .unwrap_or(0)
+                    .cmp(&a.number_of_reports_for_user.unwrap_or(0))
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Earned => list.sort_by(|a, b| {
+                b.bounty_earned_for_user
+                    .unwrap_or(0.0)
+                    .partial_cmp(&a.bounty_earned_for_user.unwrap_or(0.0))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Bookmarked => list.sort_by(|a, b| {
+                b.bookmarked
+                    .cmp(&a.bookmarked)
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+            ProgramSort::Gateway => list.sort_by(|a, b| {
+                b.gateway
+                    .cmp(&a.gateway)
+                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
+            }),
+        }
         list
     }
 
@@ -1659,6 +1891,7 @@ impl State {
         self.last_sync = data.last_sync;
         self.username = data.username;
         self.notifications_seeded = !self.notifications.is_empty();
+        self.notifications_error = None;
     }
 
     pub fn toast(&mut self, message: impl Into<String>, kind: ToastKind) {
@@ -1691,7 +1924,11 @@ impl State {
         self.notifications_seeded = false;
         self.report_errors.clear();
         self.program_errors.clear();
+        self.logo_images.clear();
+        self.logo_loading.clear();
+        self.logo_failed.clear();
         self.sync_error = None;
+        self.notifications_error = None;
         let (ack_tx, ack_rx) = mpsc::channel();
         let cleared = if cache_worker().send(CacheCommand::Clear(Some(ack_tx))).is_ok() {
             ack_rx.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err("Timed out clearing cache".to_string()))
@@ -1718,7 +1955,9 @@ impl State {
     pub fn set_theme(&mut self, theme: &str, tx: &mut Tx) {
         self.settings.theme = theme.to_string();
         self.persist_settings();
-        apply_chrome(tx, theme);
+        let force_light = self.chrome_force_light();
+        apply_chrome(tx, theme, force_light);
+        self.chrome_applied = Some(force_light);
     }
 
     pub fn apply_capture_block(&mut self) {
@@ -1915,6 +2154,13 @@ impl State {
         }
     }
 
+    fn chrome_force_light(&self) -> bool {
+        self.booting
+            || self.privacy_cover
+            || self.locked
+            || matches!(self.screen, Screen::Onboarding(_))
+    }
+
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
         while let Ok((route, id)) = self.click_rx.try_recv() {
@@ -1924,6 +2170,12 @@ impl State {
         }
         if self.capture_applied != Some(self.settings.capture_block) {
             self.apply_capture_block();
+        }
+        let force_light = self.chrome_force_light();
+        if self.chrome_applied != Some(force_light) {
+            apply_chrome(tx, &self.settings.theme, force_light);
+            self.chrome_applied = Some(force_light);
+            changed = true;
         }
         let now = now_unix();
         if self.toast.is_some() && now >= self.toast_until {
@@ -2037,16 +2289,20 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.on_key(ev, tx)
 }
 
-fn apply_chrome(tx: &mut Tx, theme: &str) {
+fn apply_chrome(tx: &mut Tx, theme: &str, force_light: bool) {
     let scheme = match theme {
         "light" => ColorScheme::Light,
         "system" => ColorScheme::System,
         _ => ColorScheme::Dark,
     };
-    let style = match theme {
-        "light" => StatusBarStyle::Dark,
-        "system" => StatusBarStyle::Auto,
-        _ => StatusBarStyle::Light,
+    let style = if force_light {
+        StatusBarStyle::Light
+    } else {
+        match theme {
+            "light" => StatusBarStyle::Dark,
+            "system" => StatusBarStyle::Auto,
+            _ => StatusBarStyle::Light,
+        }
     };
     tx.set_color_scheme(scheme);
     tx.set_system_chrome(SystemChrome::new().status_bar_style(style));
@@ -2096,4 +2352,50 @@ fn presence_error_message(e: &UserPresenceError) -> String {
         UserPresenceError::Failed(_) => "Authentication failed. Try again.".to_string(),
         _ => "Authentication failed. Try again.".to_string(),
     }
+}
+
+
+fn severity_rank(rating: Option<&str>) -> u8 {
+    match rating.unwrap_or("").to_ascii_lowercase().as_str() {
+        "critical" => 5,
+        "high" => 4,
+        "medium" => 3,
+        "low" => 2,
+        "none" => 1,
+        _ => 0,
+    }
+}
+
+fn report_state_rank(state: &str) -> u8 {
+    match state.to_ascii_lowercase().as_str() {
+        "needs-more-info" => 0,
+        "new" | "pending-program-review" => 1,
+        "triaged" => 2,
+        "retesting" => 3,
+        "resolved" => 4,
+        "informative" | "not-applicable" | "duplicate" | "spam" => 5,
+        _ => 6,
+    }
+}
+
+
+fn fetch_logo(url: &str) -> Result<Vec<u8>, String> {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    let agent = AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(8))
+            .timeout(Duration::from_secs(12))
+            .user_agent("HackerOne/0.1 (independent unofficial client)")
+            .build()
+    });
+    let resp = agent.get(url).call().map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    resp.into_reader()
+        .take(2 * 1024 * 1024)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.is_empty() {
+        return Err("empty image".to_string());
+    }
+    Ok(bytes)
 }

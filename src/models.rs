@@ -63,10 +63,6 @@ impl ReportSummary {
         )
     }
 
-    pub fn is_open(&self) -> bool {
-        !self.is_resolved()
-    }
-
     pub fn state_label(&self) -> String {
         state_label(&self.state)
     }
@@ -447,6 +443,22 @@ impl ProgramSummary {
 
     pub fn initials(&self) -> String {
         initials(&self.display_name())
+    }
+
+    pub fn logo_url(&self) -> Option<String> {
+        let raw = self.profile_picture.as_deref()?.trim();
+        if raw.is_empty() {
+            return None;
+        }
+        if raw.starts_with("http://") || raw.starts_with("https://") {
+            Some(raw.to_string())
+        } else if raw.starts_with("//") {
+            Some(format!("https:{raw}"))
+        } else if raw.starts_with('/') {
+            Some(format!("https://hackerone.com{raw}"))
+        } else {
+            Some(format!("https://hackerone.com/{raw}"))
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -1595,16 +1607,7 @@ pub fn format_date(iso: Option<&str>) -> String {
 }
 
 
-pub fn format_relative_epoch(ts: Option<u64>) -> String {
-    let Some(ts) = ts else { return "Never".to_string(); };
-    let now = now_unix();
-    let diff = now.saturating_sub(ts);
-    if diff < 10 { "just now".to_string() }
-    else if diff < 60 { format!("{diff}s ago") }
-    else if diff < 3600 { format!("{}m ago", diff / 60) }
-    else if diff < 86400 { format!("{}h ago", diff / 3600) }
-    else { format!("{}d ago", diff / 86400) }
-}
+
 
 
 #[cfg(test)]

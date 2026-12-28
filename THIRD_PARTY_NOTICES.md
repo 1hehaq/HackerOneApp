@@ -9,6 +9,20 @@ HackerOne bundles or links the following third-party software and assets.
 - Source: https://github.com/anomalyco/rune
 - Full text: [assets/licenses/RUNE-LICENSE.txt](assets/licenses/RUNE-LICENSE.txt)
 
+## Rune Markdown
+
+- License: MIT
+- Copyright: Copyright (c) 2026 Anomaly
+- Source: https://github.com/anomalyco/rune
+- Part of the Rune workspace; full MIT text: [assets/licenses/RUNE-LICENSE.txt](assets/licenses/RUNE-LICENSE.txt)
+
+## Rune Highlights
+
+- License: MIT AND Apache-2.0
+- Copyright: Copyright (c) 2026 Anomaly; vendored `@pierre/highlights` 0.7.0 Copyright 2025 Pierre Computer Company
+- Source: https://github.com/anomalyco/rune
+- Full Apache-2.0 text for the vendored highlighter: [assets/licenses/HIGHLIGHTS-LICENSE.txt](assets/licenses/HIGHLIGHTS-LICENSE.txt)
+
 ## Lucide icons
 
 - License: ISC

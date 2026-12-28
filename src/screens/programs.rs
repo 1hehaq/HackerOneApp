@@ -1,11 +1,10 @@
 use rune::{El, Haptic, col, row, text};
 
-use crate::icons;
-use crate::state::{ProgramFilter, State};
+use crate::state::{ProgramFilter, ProgramSort, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, button, card, chip_tab, empty_state, error_state, loading_state,
-    notifications_button, refresh_button, scroll_body, tab_bar, text_field, top_bar,
+    ButtonKind, Insets, button, card, chip_tab_key, empty_state, error_state, link_button,
+    loading_state, notifications_button, refresh_button, scroll_body, tab_bar, text_field, top_bar,
 };
 
 use super::common::{program_card, status_banners};
@@ -26,7 +25,9 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
 
     let list = s.filtered_programs();
     let query = s.program_query.text.trim().to_string();
-    let bounties = list.iter().filter(|p| p.offers_bounties).count();
+    let has_filters = !query.is_empty()
+        || s.program_filter != ProgramFilter::All
+        || s.program_sort != ProgramSort::Name;
 
     let mut content = col()
         .w_full()
@@ -34,8 +35,8 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(text_field(
             ui,
             &s.program_query,
-            "Search programs or handles",
-            Some(&icons::SEARCH),
+            "Search programs",
+            None,
             |s: &mut State| &mut s.program_query,
         ))
         .child(
@@ -44,32 +45,97 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
                 .gap(S2)
                 .flex_wrap()
                 .center_y()
-                .child(chip_tab(ui, "All", s.program_filter == ProgramFilter::All, |s, tx| {
-                    s.program_filter = ProgramFilter::All;
-                    tx.haptic(Haptic::Selection);
-                }))
-                .child(chip_tab(ui, "Bounties", s.program_filter == ProgramFilter::Bounties, |s, tx| {
-                    s.program_filter = ProgramFilter::Bounties;
-                    tx.haptic(Haptic::Selection);
-                }))
-                .child(chip_tab(ui, "Bookmarked", s.program_filter == ProgramFilter::Bookmarked, |s, tx| {
-                    s.program_filter = ProgramFilter::Bookmarked;
-                    tx.haptic(Haptic::Selection);
-                }))
-                .child(chip_tab(ui, "Gateway", s.program_filter == ProgramFilter::Gateway, |s, tx| {
-                    s.program_filter = ProgramFilter::Gateway;
-                    tx.haptic(Haptic::Selection);
-                })),
+                .child(chip_tab_key(
+                    ui,
+                    "program-filter-all",
+                    "All",
+                    s.program_filter == ProgramFilter::All,
+                    |s, tx| {
+                        s.program_filter = ProgramFilter::All;
+                        tx.haptic(Haptic::Selection);
+                    },
+                ))
+                .child(chip_tab_key(
+                    ui,
+                    "program-filter-bounties",
+                    "Bounties",
+                    s.program_filter == ProgramFilter::Bounties,
+                    |s, tx| {
+                        s.program_filter = ProgramFilter::Bounties;
+                        tx.haptic(Haptic::Selection);
+                    },
+                ))
+                .child(chip_tab_key(
+                    ui,
+                    "program-filter-bookmarked",
+                    "Bookmarked",
+                    s.program_filter == ProgramFilter::Bookmarked,
+                    |s, tx| {
+                        s.program_filter = ProgramFilter::Bookmarked;
+                        tx.haptic(Haptic::Selection);
+                    },
+                ))
+                .child(chip_tab_key(
+                    ui,
+                    "program-filter-gateway",
+                    "Gateway",
+                    s.program_filter == ProgramFilter::Gateway,
+                    |s, tx| {
+                        s.program_filter = ProgramFilter::Gateway;
+                        tx.haptic(Haptic::Selection);
+                    },
+                ))
+                .child(chip_tab_key(
+                    ui,
+                    "program-filter-open-scope",
+                    "Open scope",
+                    s.program_filter == ProgramFilter::OpenScope,
+                    |s, tx| {
+                        s.program_filter = ProgramFilter::OpenScope;
+                        tx.haptic(Haptic::Selection);
+                    },
+                ))
+                .child(chip_tab_key(
+                    ui,
+                    "program-filter-fast",
+                    "Fast payouts",
+                    s.program_filter == ProgramFilter::FastPayouts,
+                    |s, tx| {
+                        s.program_filter = ProgramFilter::FastPayouts;
+                        tx.haptic(Haptic::Selection);
+                    },
+                )),
         )
         .child(
-            text(format!(
-                "{} program{} · {} offer bounties",
-                list.len(),
-                if list.len() == 1 { "" } else { "s" },
-                bounties
-            ))
-            .font(ui.ty.caption())
-            .color(ui.text2()),
+            row()
+                .w_full()
+                .center_y()
+                .gap(S2)
+                .child(
+                    text(format!(
+                        "{} program{}",
+                        list.len(),
+                        if list.len() == 1 { "" } else { "s" }
+                    ))
+                    .font(ui.ty.caption())
+                    .color(ui.text3())
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate(),
+                )
+                .child(link_button(ui, "Sort", |s, tx| {
+                    s.sheet = Some(Sheet::ProgramSort);
+                    tx.haptic(Haptic::Selection);
+                }))
+                .children(has_filters.then(|| {
+                    link_button(ui, "Clear", |s, tx| {
+                        s.program_query = rune::TextEdit::new("");
+                        s.program_filter = ProgramFilter::All;
+                        s.program_sort = ProgramSort::Name;
+                        tx.instant();
+                        tx.haptic(Haptic::Selection);
+                    })
+                })),
         );
 
     if list.is_empty() {
@@ -93,24 +159,23 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
             } else {
                 content = content.child(empty_state(
                     ui,
-                    &icons::LAYOUT_GRID,
                     "No programs yet",
-                    "Programs you can submit to will appear here after a sync.",
+                    "Programs will appear here after a sync.",
                     Some(button(ui, "Refresh", ButtonKind::Secondary, |s, tx| {
                         s.start_sync();
                         tx.haptic(Haptic::Selection);
                     })),
                 ));
             }
-        } else if !query.is_empty() || s.program_filter != ProgramFilter::All {
+        } else if has_filters {
             content = content.child(empty_state(
                 ui,
-                &icons::SEARCH,
-                "No matching programs",
-                "Try a different search or clear the filters.",
+                "Nothing matches",
+                "Try another search or filter.",
                 Some(button(ui, "Clear filters", ButtonKind::Secondary, |s, tx| {
                     s.program_query = rune::TextEdit::new("");
                     s.program_filter = ProgramFilter::All;
+                    s.program_sort = ProgramSort::Name;
                     tx.instant();
                     tx.haptic(Haptic::Selection);
                 })),
@@ -118,9 +183,8 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
         } else {
             content = content.child(empty_state(
                 ui,
-                &icons::LAYOUT_GRID,
                 "No programs yet",
-                "Programs you can submit to will appear here after a sync.",
+                "Programs will appear here after a sync.",
                 Some(button(ui, "Refresh", ButtonKind::Secondary, |s, tx| {
                     s.start_sync();
                     tx.haptic(Haptic::Selection);
@@ -129,11 +193,11 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
         }
     } else {
         for p in &list {
-            content = content.child(program_card(ui, p));
+            content = content.child(program_card(ui, s, p));
         }
     }
 
-    let mut main = col().w_full().h_full().fill(ui.p.bg).child(top);
+    let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
