@@ -6,12 +6,21 @@ Rebuilt the app from scratch on the first Dither Void design system.
 
 ### Changed
 
-- Black void surfaces with a full-screen white/gray halftone dither, white type, and white primary buttons.
+- Black void surfaces with a native WGSL halftone dither shader, white type, and white primary buttons; interior screens add a soft fade over the dither.
 - 8px radius on every control, card, field, chip, sheet, toggle, and overlay.
 - Minimal copy across onboarding, connect, home, inbox, programs, reports, notifications, account, and settings; removed long descriptions, redundant eyebrows, and decorative icons.
 - Cleaner component placement: compact top bars, grouped settings with dividers, consistent card spacing, and simplified empty states.
-- Monochrome profile stats and quieter account/settings actions.
-- Updated app icon, screenshots, and license notices for Rune Markdown and Rune Highlights.
+- Onboarding second page is the connect form on the same black dither background, with separate username and API token fields.
+- Stronger 1.5px borders, deeper shadows, and opaque secondary text for readability over the dither.
+- Native pull-to-refresh on every scrollable screen: elastic overscroll, a floating indicator, a 40pt trigger threshold, and refresh only when the pull is intentional; removed refresh icons.
+- Native spring screen transitions with an opacity exit so the previous screen is never left hit-testable.
+- App/System font setting in Settings; System uses the platform sans and monospace families.
+- New Dither Void logo: the white H1 mark over a faded halftone dither, used for the adaptive launcher icon and docs.
+- Hacktivity tab with in-app disclosure detail, filters, search, and sorting.
+- Program and user logos load from HackerOne profile/program images.
+- Performance pass: O(1) report/program/hacktivity lookups, index-based filtering and search, cached sorting, and virtualized long lists for smoother high-refresh-rate scrolling.
+- Android background notification checks every 15 minutes via JobScheduler, including while the app is closed; local notifications remain content-tier aware.
+- Updated screenshots and license notices for Rune Markdown and Rune Highlights.
 
 ### Kept
 

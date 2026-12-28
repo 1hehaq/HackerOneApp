@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use rune::{El, Haptic, col, row, text};
 
 use crate::state::{ProgramFilter, ProgramSort, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
     ButtonKind, Insets, button, card, chip_tab_key, empty_state, error_state, link_button,
-    loading_state, notifications_button, refresh_button, scroll_body, tab_bar, text_field, top_bar,
+    loading_state, notifications_button, scroll_body, tab_bar, text_field, top_bar,
 };
 
 use super::common::{program_card, status_banners};
@@ -16,14 +18,11 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
         "Programs",
         false,
         Some(
-            row()
-                .gap(0.0)
-                .child(refresh_button(ui))
-                .child(notifications_button(ui, s.unread_count())),
+            notifications_button(ui, s.unread_count()),
         ),
     );
 
-    let list = s.filtered_programs();
+    let list = s.filtered_program_indices();
     let query = s.program_query.text.trim().to_string();
     let has_filters = !query.is_empty()
         || s.program_filter != ProgramFilter::All
@@ -118,7 +117,7 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
                         if list.len() == 1 { "" } else { "s" }
                     ))
                     .font(ui.ty.caption())
-                    .color(ui.text3())
+                    .color(ui.text2())
                     .grow(1.0)
                     .min_w(0.0)
                     .truncate(),
@@ -192,15 +191,28 @@ pub fn programs(s: &State, ui: &Ui, insets: Insets) -> El {
             ));
         }
     } else {
-        for p in &list {
-            content = content.child(program_card(ui, s, p));
-        }
+        let indices = Arc::new(list);
+        let key_indices = indices.clone();
+        let build_indices = indices.clone();
+        let ui_copy = *ui;
+        let rows = col()
+            .key("programs-rows")
+            .w_full()
+            .gap(S3)
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows_key_with(
+                indices.len(),
+                148.0,
+                move |s: &State, i, emit| emit(&s.programs[key_indices[i]].handle),
+                move |s: &State, i| program_card(&ui_copy, s, &s.programs[build_indices[i]]),
+            );
+        content = content.child(rows);
     }
 
     let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, S6))
+    main.child(scroll_body(ui, s, content, insets, S6))
         .child(tab_bar(ui, s, insets))
 }

@@ -1,13 +1,15 @@
 //! Dither Void UI primitives: 8px geometry, black void surfaces, white type, clear hierarchy.
 
 use rune::{
-    Align, Autocapitalize, Autofill, Color, El, EnterKeyHint, Haptic, Icon, LoopSpec, ScrollSpec,
-    SpringPair, Transition, Tx, col, el, icon, row, text,
+    Align, Autocapitalize, Autofill, Color, El, EnterKeyHint, Haptic, Icon, LoopSpec, ScrollPhase,
+    ScrollPos, ScrollSpec, SpringPair, Transition, Tx, col, el, icon, row, text,
 };
 
 use crate::icons;
 use crate::state::{State, Tab, Toast, ToastKind};
 use crate::theme::*;
+
+const PULL_TRIGGER: f32 = 40.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Insets {
@@ -37,9 +39,11 @@ pub(crate) fn slug(label: &str) -> String {
 }
 
 pub fn enter_transition() -> Transition {
-    Transition::offset(0.0, 8.0)
-        .combined(Transition::opacity())
-        .springs(SpringPair::new(MOTION, MOTION_FAST))
+    Transition::asymmetric(
+        Transition::offset(0.0, 10.0).combined(Transition::opacity()),
+        Transition::opacity(),
+    )
+    .springs(SpringPair::new(MOTION, MOTION_FAST))
 }
 
 pub fn sheet_transition() -> Transition {
@@ -54,12 +58,8 @@ pub fn toast_transition() -> Transition {
         .springs(SpringPair::new(MOTION_FAST, MOTION_FAST))
 }
 
-pub fn screen_root(ui: &Ui, key: impl rune::IntoMemoKey, child: El) -> El {
-    let mut root = el().key(key).w_full().h_full().child(child);
-    if !ui.reduced_motion {
-        root = root.motion(MOTION).transition(enter_transition());
-    }
-    root
+pub fn screen_root(_ui: &Ui, key: impl rune::IntoMemoKey, child: El) -> El {
+    el().key(key).w_full().h_full().child(child)
 }
 
 pub fn page(_ui: &Ui, top: El, body: El) -> El {
@@ -190,10 +190,10 @@ pub fn button(
         .key(format!("btn-{}", slug(label)))
         .on_press(handler);
     if let Some(c) = border {
-        b = b.border(1.0, c);
+        b = b.border(BORDER, c);
     }
     if !matches!(kind, ButtonKind::Ghost) {
-        b = b.shadow(1.0, 4.0, ui.p.shadow);
+        b = b.shadow(2.0, 8.0, ui.p.shadow);
     }
     b.child(text(label).font(ui.ty.button()).color(fg).truncate())
 }
@@ -234,7 +234,7 @@ pub fn pill(ui: &Ui, label: &str, fg: Color, bg: Color) -> El {
 }
 
 pub fn status_pill(ui: &Ui, label: &str, color: Color) -> El {
-    pill(ui, label, color, ui.p.surface2).border(1.0, ui.border())
+    pill(ui, label, color, ui.p.surface2).border(BORDER, ui.border())
 }
 
 pub fn tag_pill(ui: &Ui, label: &str) -> El {
@@ -246,8 +246,8 @@ pub fn card(ui: &Ui, child: El) -> El {
         .w_full()
         .fill(ui.p.surface)
         .radius(R_LG)
-        .border(1.0, ui.border())
-        .shadow(2.0, 8.0, ui.p.shadow)
+        .border(BORDER, ui.border())
+        .shadow(SHADOW_Y, SHADOW_BLUR, ui.p.shadow)
         .clip_rounded(R_LG)
         .padding(S4)
         .gap(S3)
@@ -308,8 +308,8 @@ pub fn list_card(ui: &Ui, rows: Vec<El>) -> El {
         .w_full()
         .fill(ui.p.surface)
         .radius(R_LG)
-        .border(1.0, ui.border())
-        .shadow(2.0, 8.0, ui.p.shadow)
+        .border(BORDER, ui.border())
+        .shadow(SHADOW_Y, SHADOW_BLUR, ui.p.shadow)
         .clip_rounded(R_LG);
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
@@ -397,7 +397,7 @@ pub fn input_row(ui: &Ui, ic: Option<&'static Icon>, field: El) -> El {
         .center_y()
         .fill(ui.p.surface2)
         .radius(R_MD)
-        .border(1.0, ui.border());
+        .border(BORDER, ui.border());
     if let Some(ic) = ic {
         r = r.child(icon(ic, 16.0).color(ui.text3()));
     }
@@ -418,6 +418,7 @@ pub fn text_field(
         .placeholder(placeholder, ui.text3())
         .caret(ui.p.accent, ui.p.accent.alpha(0.25))
         .key(format!("field-{}", slug(placeholder)))
+        .label(placeholder)
         .on_edit(lens);
     input_row(ui, ic, field)
 }
@@ -428,20 +429,33 @@ pub fn username_field(
     placeholder: &str,
     lens: impl for<'a> Fn(&'a mut State) -> &'a mut rune::TextEdit + 'static,
 ) -> El {
-    let field = rune::text_input(edit, ui.ty.body())
+    username_field_with(ui, edit, placeholder, true, lens)
+}
+
+pub fn username_field_with(
+    ui: &Ui,
+    edit: &rune::TextEdit,
+    placeholder: &str,
+    autofocus: bool,
+    lens: impl for<'a> Fn(&'a mut State) -> &'a mut rune::TextEdit + 'static,
+) -> El {
+    let mut field = rune::text_input(edit, ui.ty.body())
         .single_line()
         .font(ui.ty.body())
         .color(ui.p.text)
         .placeholder(placeholder, ui.text3())
         .caret(ui.p.accent, ui.p.accent.alpha(0.25))
-        .autofocus()
         .autocapitalize(Autocapitalize::None)
         .autocorrect(false)
         .spellcheck(false)
         .autofill(Autofill::Username)
         .enter_key_hint(EnterKeyHint::Next)
         .key(format!("field-{}", slug(placeholder)))
+        .label(placeholder)
         .on_edit(lens);
+    if autofocus {
+        field = field.autofocus();
+    }
     input_row(ui, None, field)
 }
 
@@ -460,6 +474,7 @@ pub fn token_field(
         .revealed(revealed)
         .enter_key_hint(EnterKeyHint::Done)
         .key(format!("field-{}", slug(placeholder)))
+        .label(placeholder)
         .on_secret_edit(lens)
         .on_submit(|s: &mut State, tx: &mut Tx| {
             s.submit_connect();
@@ -590,7 +605,8 @@ pub fn banner_with(ui: &Ui, leading: El, message: &str, action: Option<El>) -> E
         .gap(S2)
         .center_y()
         .fill(ui.p.surface2)
-        .border_sides([0.0, 0.0, 1.0, 0.0], ui.border())
+        .border_sides([0.0, 0.0, BORDER, 0.0], ui.border())
+        .shadow(2.0, 8.0, ui.p.shadow)
         .child(leading)
         .child(
             text(message)
@@ -603,22 +619,132 @@ pub fn banner_with(ui: &Ui, leading: El, message: &str, action: Option<El>) -> E
         .children(action)
 }
 
-pub fn scroll_body(_ui: &Ui, content: El, insets: Insets, bottom_pad: f32) -> El {
-    col()
+pub fn scroll_body(ui: &Ui, s: &State, content: El, insets: Insets, bottom_pad: f32) -> El {
+    let mut scroller = col()
         .key("scroll-body")
+        .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(
-            col()
-                .w_full()
-                .gap(S4)
-                .pl(insets.left + PAGE_PAD)
-                .pr(insets.right + PAGE_PAD)
-                .pt(S2)
-                .pb(bottom_pad.max(insets.keyboard + S6))
-                .child(content),
-        )
+        .always_bounce_y(true);
+    if s.connected {
+        scroller = scroller
+            .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
+                if s.syncing {
+                    s.pull_armed = false;
+                    if s.set_pull(64.0, true) {
+                        tx.live_only();
+                    }
+                    return;
+                }
+                let pull = if pos.offset[1] <= 0.0 {
+                    (-pos.offset[1]).clamp(0.0, 96.0)
+                } else {
+                    0.0
+                };
+                match pos.phase {
+                    ScrollPhase::Tracking => {
+                        let armed = pull >= PULL_TRIGGER;
+                        let was_armed = s.pull_armed;
+                        if armed && !was_armed {
+                            tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+                        }
+                        s.pull_armed = armed;
+                        if s.set_pull(pull, false) {
+                            tx.live_only();
+                        }
+                    }
+                    ScrollPhase::Returning => {
+                        if s.pull_armed && s.connected {
+                            s.pull_armed = false;
+                            s.set_pull(64.0, true);
+                            s.refresh_current();
+                            tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+                            tx.instant();
+                        } else if s.pull_opacity.get() > 0.0 {
+                            if s.set_pull(pull, false) {
+                                tx.live_only();
+                            }
+                        } else if s.set_pull(0.0, false) {
+                            tx.live_only();
+                        }
+                    }
+                    _ => {
+                        if s.pull_armed && s.connected {
+                            s.pull_armed = false;
+                            s.set_pull(64.0, true);
+                            s.refresh_current();
+                            tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+                            tx.instant();
+                        } else if s.pull_armed || s.set_pull(0.0, false) {
+                            s.pull_armed = false;
+                            tx.live_only();
+                        }
+                    }
+                }
+            })
+            .on_scroll_end_state(|s: &mut State, _pos: ScrollPos, tx: &mut Tx| {
+                if s.syncing {
+                    return;
+                }
+                if s.pull_armed && s.connected {
+                    s.pull_armed = false;
+                    s.set_pull(64.0, true);
+                    s.refresh_current();
+                    tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+                    tx.instant();
+                } else {
+                    s.pull_armed = false;
+                    if s.set_pull(0.0, false) {
+                        tx.live_only();
+                    }
+                }
+            });
+    }
+    let inner = col()
+        .w_full()
+        .gap(S4)
+        .pl(insets.left + PAGE_PAD)
+        .pr(insets.right + PAGE_PAD)
+        .pt(S2 + if s.syncing { 44.0 } else { 0.0 })
+        .pb(bottom_pad.max(insets.keyboard + S6))
+        .child(content);
+    let mut wrap = col()
+        .key("scroll-wrap")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(scroller.child(inner));
+    if s.connected {
+        let opacity = s.pull_opacity.clone();
+        let offset = s.pull_offset.clone();
+        let label = if s.syncing { "Refreshing…" } else { "Pull to refresh" };
+        let indicator = row()
+            .key("pull-indicator")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h(44.0)
+            .center()
+            .inert()
+            .a11y_hidden()
+            .live_opacity(&opacity)
+            .live_offset(&offset)
+            .child(
+                row()
+                    .h(32.0)
+                    .px(S3)
+                    .gap(S2)
+                    .center_y()
+                    .radius(R_MD)
+                    .fill(ui.p.surface2)
+                    .border(BORDER, ui.border())
+                    .shadow(2.0, 8.0, ui.p.shadow)
+                    .child(spinner(ui, 16.0, ui.accent_text()))
+                    .child(text(label).font(ui.ty.caption()).color(ui.text2())),
+            );
+        wrap = wrap.child(indicator);
+    }
+    wrap
 }
 
 pub fn toggle(ui: &Ui, on: bool) -> El {
@@ -738,6 +864,7 @@ pub fn chip_tab_key(
         .radius(R_MD)
         .center()
         .fill(if active { ui.p.accent } else { ui.p.surface2 })
+        .border(BORDER, if active { ui.p.accent } else { ui.border() })
         .hover_fill(if active { ui.p.accent_pressed } else { ui.p.surface3 })
         .press_fill(if active { ui.p.accent_pressed } else { ui.p.surface3 })
         .press_scale(0.97)
@@ -807,8 +934,8 @@ pub fn toast_view(ui: &Ui, toast: &Toast) -> El {
         .center_y()
         .fill(ui.p.surface3)
         .radius(R_MD)
-        .border(1.0, ui.p.border_strong)
-        .shadow(2.0, 8.0, ui.p.shadow)
+        .border(BORDER, ui.p.border_strong)
+        .shadow(SHADOW_Y, SHADOW_BLUR, ui.p.shadow)
         .role("status")
         .child(el().w(2.0).h(16.0).radius(R_SM).fill(color))
         .child(
@@ -878,7 +1005,7 @@ pub fn tab_bar(ui: &Ui, s: &State, insets: Insets) -> El {
         .pl(insets.left)
         .pr(insets.right)
         .fill(ui.p.nav)
-        .border_sides([1.0, 0.0, 0.0, 0.0], ui.p.nav_border)
+        .border_sides([BORDER, 0.0, 0.0, 0.0], ui.p.nav_border)
         .items_center()
         .child(tab_item(ui, &icons::HOUSE, "Home", s.tab == Tab::Home, 0, |s, tx| {
             s.tap_tab(Tab::Home, tx);
@@ -892,22 +1019,14 @@ pub fn tab_bar(ui: &Ui, s: &State, insets: Insets) -> El {
             s.tap_tab(Tab::Programs, tx);
             tx.haptic(Haptic::Selection);
         }))
+        .child(tab_item(ui, &icons::ACTIVITY, "Hacktivity", s.tab == Tab::Hacktivity, 0, |s, tx| {
+            s.tap_tab(Tab::Hacktivity, tx);
+            tx.haptic(Haptic::Selection);
+        }))
         .child(tab_item(ui, &icons::USER_ROUND, "Account", s.tab == Tab::Account, 0, |s, tx| {
             s.tap_tab(Tab::Account, tx);
             tx.haptic(Haptic::Selection);
         }))
-}
-
-pub fn refresh_button(ui: &Ui) -> El {
-    icon_button(ui, &icons::REFRESH_CW, "Refresh", |s, tx| {
-        if s.syncing {
-            s.toast("Already refreshing", ToastKind::Info);
-        } else {
-            s.start_sync();
-            s.toast("Refreshing…", ToastKind::Info);
-        }
-        tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
-    })
 }
 
 pub fn notifications_button(ui: &Ui, unread: usize) -> El {
@@ -952,7 +1071,8 @@ pub fn stat_tile(ui: &Ui, label: &str, value: &str, color: Color) -> El {
         .min_w(0.0)
         .fill(ui.p.surface)
         .radius(R_LG)
-        .border(1.0, ui.border())
+        .border(BORDER, ui.border())
+        .shadow(2.0, 8.0, ui.p.shadow)
         .padding(S3)
         .gap(S1)
         .child(text(value).font(ui.ty.stat()).color(color).truncate())

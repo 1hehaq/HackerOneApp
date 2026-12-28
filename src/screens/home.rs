@@ -164,7 +164,7 @@ pub fn home(s: &State, ui: &Ui, insets: Insets) -> El {
             } else {
                 None
             })
-            .children(recent.iter().map(|r| report_card(ui, r))),
+            .children(recent.iter().map(|r| report_card(ui, s, r))),
     );
 
     let mut latest_notifications: Vec<Notification> = s.notifications.clone();
@@ -222,7 +222,7 @@ pub fn home(s: &State, ui: &Ui, insets: Insets) -> El {
                     ui,
                     latest_notifications
                         .iter()
-                        .map(|n| notification_row(ui, n, s.is_notification_unread(n)))
+                        .map(|n| notification_row(ui, s, n, s.is_notification_unread(n)))
                         .collect(),
                 )
             }),
@@ -232,6 +232,6 @@ pub fn home(s: &State, ui: &Ui, insets: Insets) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, S6))
+    main.child(scroll_body(ui, s, content, insets, S6))
         .child(tab_bar(ui, s, insets))
 }

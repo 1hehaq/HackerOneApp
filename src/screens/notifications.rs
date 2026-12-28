@@ -4,16 +4,16 @@ use crate::state::{NotificationFilter, PermissionState, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
     ButtonKind, Insets, button, card, chip_tab, empty_state, link_button, list_card, loading_state,
-    refresh_button, scroll_body, top_bar,
+    scroll_body, top_bar,
 };
 
 use super::common::{notification_row, status_banners};
 
 pub fn notifications(s: &State, ui: &Ui, insets: Insets) -> El {
     let unread = s.unread_count();
-    let top = top_bar(ui, insets, "Notifications", true, Some(refresh_button(ui)));
+    let top = top_bar(ui, insets, "Notifications", true, None);
 
-    let list = s.filtered_notifications();
+    let list = s.filtered_notification_indices();
     let mut content = col().w_full().gap(S3);
     if s.settings.notifications_enabled
         && !s.notification_permission.allowed()
@@ -131,7 +131,10 @@ pub fn notifications(s: &State, ui: &Ui, insets: Insets) -> El {
         content = content.child(list_card(
             ui,
             list.iter()
-                .map(|n| notification_row(ui, n, s.is_notification_unread(n)))
+                .map(|&i| {
+                    let n = &s.notifications[i];
+                    notification_row(ui, s, n, s.is_notification_unread(n))
+                })
                 .collect(),
         ));
     }
@@ -150,5 +153,5 @@ pub fn notifications(s: &State, ui: &Ui, insets: Insets) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, insets.bottom + S6))
+    main.child(scroll_body(ui, s, content, insets, insets.bottom + S6))
 }

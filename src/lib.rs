@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod dither;
 mod app;
 mod icons;
 mod markdown;

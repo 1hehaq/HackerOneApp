@@ -8,6 +8,7 @@ use serde_json::Value;
 pub struct Profile {
     pub username: String,
     pub name: String,
+    pub profile_picture: Option<String>,
     pub disabled: bool,
     pub created_at: Option<String>,
     pub bio: Option<String>,
@@ -21,6 +22,12 @@ pub struct Profile {
     pub impact_percentile: Option<f64>,
     pub hackerone_triager: bool,
     pub user_type: Option<String>,
+}
+
+impl Profile {
+    pub fn profile_picture_url(&self) -> Option<String> {
+        self.profile_picture.as_deref().and_then(normalize_asset_url)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -42,6 +49,7 @@ pub struct ReportSummary {
     pub vulnerability_information: Option<String>,
     pub program_handle: Option<String>,
     pub program_name: Option<String>,
+    pub program_profile_picture: Option<String>,
     pub weakness_name: Option<String>,
     pub severity_rating: Option<String>,
     pub bounty_amount: Option<f64>,
@@ -67,12 +75,16 @@ impl ReportSummary {
         state_label(&self.state)
     }
 
-    pub fn program_label(&self) -> String {
+    pub fn program_label_ref(&self) -> &str {
         self.program_name
-            .clone()
+            .as_deref()
             .filter(|s| !s.trim().is_empty())
-            .or_else(|| self.program_handle.clone().filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| "Unknown program".to_string())
+            .or_else(|| self.program_handle.as_deref().filter(|s| !s.trim().is_empty()))
+            .unwrap_or("Unknown program")
+    }
+
+    pub fn program_logo_url(&self) -> Option<String> {
+        self.program_profile_picture.as_deref().and_then(normalize_asset_url)
     }
 
     pub fn activity_at(&self) -> Option<&str> {
@@ -146,6 +158,7 @@ pub struct Activity {
     pub created_at: Option<String>,
     pub actor_name: Option<String>,
     pub actor_username: Option<String>,
+    pub actor_profile_picture: Option<String>,
     pub attachments: Vec<Attachment>,
 }
 
@@ -156,6 +169,10 @@ impl Activity {
             .filter(|s| !s.trim().is_empty())
             .or_else(|| self.actor_username.clone().filter(|s| !s.trim().is_empty()))
             .unwrap_or_else(|| "HackerOne".to_string())
+    }
+
+    pub fn actor_avatar_url(&self) -> Option<String> {
+        self.actor_profile_picture.as_deref().and_then(normalize_asset_url)
     }
 
     pub fn kind_label(&self) -> String {
@@ -437,42 +454,34 @@ pub struct ProgramSummary {
 }
 
 impl ProgramSummary {
+    pub fn display_name_ref(&self) -> &str {
+        if self.name.trim().is_empty() { &self.handle } else { &self.name }
+    }
+
     pub fn display_name(&self) -> String {
-        if self.name.trim().is_empty() { self.handle.clone() } else { self.name.clone() }
+        self.display_name_ref().to_string()
     }
 
     pub fn initials(&self) -> String {
-        initials(&self.display_name())
+        initials(self.display_name_ref())
     }
 
     pub fn logo_url(&self) -> Option<String> {
-        let raw = self.profile_picture.as_deref()?.trim();
-        if raw.is_empty() {
-            return None;
-        }
-        if raw.starts_with("http://") || raw.starts_with("https://") {
-            Some(raw.to_string())
-        } else if raw.starts_with("//") {
-            Some(format!("https:{raw}"))
-        } else if raw.starts_with('/') {
-            Some(format!("https://hackerone.com{raw}"))
-        } else {
-            Some(format!("https://hackerone.com/{raw}"))
-        }
+        self.profile_picture.as_deref().and_then(normalize_asset_url)
     }
 
     pub fn is_open(&self) -> bool {
         self.submission_state.as_deref().map(|s| s.eq_ignore_ascii_case("open")).unwrap_or(true)
     }
 
-    pub fn tags(&self) -> Vec<String> {
+    pub fn tags(&self) -> Vec<&'static str> {
         let mut tags = Vec::new();
-        if self.offers_bounties { tags.push("Bounties".to_string()); }
-        if self.gateway { tags.push("Gateway".to_string()); }
-        if self.fast_payments { tags.push("Fast payouts".to_string()); }
-        if self.gold_standard_safe_harbor { tags.push("Gold standard".to_string()); }
-        if self.ai_safe_harbor { tags.push("AI safe harbor".to_string()); }
-        if self.open_scope { tags.push("Open scope".to_string()); }
+        if self.offers_bounties { tags.push("Bounties"); }
+        if self.gateway { tags.push("Gateway"); }
+        if self.fast_payments { tags.push("Fast payouts"); }
+        if self.gold_standard_safe_harbor { tags.push("Gold standard"); }
+        if self.ai_safe_harbor { tags.push("AI safe harbor"); }
+        if self.open_scope { tags.push("Open scope"); }
         tags
     }
 }
@@ -684,8 +693,35 @@ pub struct HacktivityItem {
     pub latest_disclosable_activity_at: Option<String>,
     pub program_handle: Option<String>,
     pub program_name: Option<String>,
+    pub program_profile_picture: Option<String>,
     pub reporter_name: Option<String>,
+    pub reporter_profile_picture: Option<String>,
     pub summary: Option<String>,
+}
+
+impl HacktivityItem {
+    pub fn program_label_ref(&self) -> &str {
+        self.program_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.program_handle.as_deref().filter(|s| !s.trim().is_empty()))
+            .unwrap_or("HackerOne")
+    }
+
+    pub fn program_logo_url(&self) -> Option<String> {
+        self.program_profile_picture.as_deref().and_then(normalize_asset_url)
+    }
+
+    pub fn reporter_avatar_url(&self) -> Option<String> {
+        self.reporter_profile_picture.as_deref().and_then(normalize_asset_url)
+    }
+
+    pub fn activity_at(&self) -> Option<&str> {
+        self.disclosed_at
+            .as_deref()
+            .or(self.latest_disclosable_activity_at.as_deref())
+            .or(self.submitted_at.as_deref())
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -746,6 +782,7 @@ pub struct Settings {
     pub lock_enabled: bool,
     pub reduce_motion: bool,
     pub compact: bool,
+    pub font: String,
 }
 
 impl Default for Settings {
@@ -764,6 +801,7 @@ impl Settings {
             lock_enabled: false,
             reduce_motion: false,
             compact: true,
+            font: "app".to_string(),
         }
     }
 }
@@ -807,6 +845,55 @@ fn rel_str(v: &Value, key: &str, attr_key: &str) -> Option<String> {
     rel(v, key).and_then(|d| str_attr(d, attr_key))
 }
 
+fn picture_attr(v: &Value, key: &str) -> Option<String> {
+    let raw = attr(v, key)?;
+    if let Some(s) = raw.as_str() {
+        return Some(s.to_string());
+    }
+    let obj = raw.as_object()?;
+    for size in ["260x260", "110x110", "82x82", "62x62"] {
+        if let Some(s) = obj.get(size).and_then(|x| x.as_str()) {
+            if !s.trim().is_empty() {
+                return Some(s.to_string());
+            }
+        }
+    }
+    for key in ["url", "original", "large", "medium", "small"] {
+        if let Some(s) = obj.get(key).and_then(|x| x.as_str()) {
+            if !s.trim().is_empty() {
+                return Some(s.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn rel_picture(v: &Value, key: &str) -> Option<String> {
+    rel(v, key).and_then(|d| picture_attr(d, "profile_picture"))
+}
+
+fn normalize_asset_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("/assets/avatars/default") || lower.contains("add-team") {
+        return None;
+    }
+    if let Some(rest) = raw.strip_prefix("http://") {
+        Some(format!("https://{rest}"))
+    } else if raw.starts_with("https://") {
+        Some(raw.to_string())
+    } else if let Some(rest) = raw.strip_prefix("//") {
+        Some(format!("https://{rest}"))
+    } else if let Some(rest) = raw.strip_prefix('/') {
+        Some(format!("https://hackerone.com/{rest}"))
+    } else {
+        Some(format!("https://hackerone.com/{raw}"))
+    }
+}
+
 fn rel_num(v: &Value, key: &str, attr_key: &str) -> Option<f64> {
     rel(v, key).and_then(|d| num_attr(d, attr_key))
 }
@@ -832,6 +919,7 @@ pub fn parse_profile(v: &Value) -> Profile {
     Profile {
         username: str_attr(d, "username").unwrap_or_default(),
         name: str_attr(d, "name").unwrap_or_default(),
+        profile_picture: picture_attr(d, "profile_picture"),
         disabled: bool_attr(d, "disabled").unwrap_or(false),
         created_at: str_attr(d, "created_at"),
         bio: str_attr(d, "bio"),
@@ -905,6 +993,7 @@ pub fn parse_report_summary(v: &Value) -> ReportSummary {
         vulnerability_information: str_attr(v, "vulnerability_information"),
         program_handle: rel_str(v, "program", "handle"),
         program_name: rel_str(v, "program", "name"),
+        program_profile_picture: rel_picture(v, "program"),
         weakness_name: rel_str(v, "weakness", "name"),
         severity_rating: rel_str(v, "severity", "rating"),
         bounty_amount,
@@ -933,6 +1022,7 @@ pub fn parse_report_detail(v: &Value) -> (ReportSummary, ReportDetail) {
                 created_at: str_attr(a, "created_at"),
                 actor_name: rel_str(a, "actor", "name"),
                 actor_username: rel_str(a, "actor", "username"),
+                actor_profile_picture: rel_picture(a, "actor"),
                 attachments,
             });
         }
@@ -996,6 +1086,7 @@ pub fn parse_report_detail(v: &Value) -> (ReportSummary, ReportDetail) {
     let structured_scope = rel(d, "structured_scope").map(parse_structured_scope);
     let detail = ReportDetail {
         reporter_name: rel_str(d, "reporter", "name").or_else(|| rel_str(d, "reporter", "username")),
+        reporter_profile_picture: rel_picture(d, "reporter"),
         assignee_name: rel_str(d, "assignee", "name").or_else(|| rel_str(d, "assignee", "username")),
         severity_score: rel_num(d, "severity", "score"),
         severity_rating: rel_str(d, "severity", "rating"),
@@ -1022,6 +1113,7 @@ pub fn parse_report_detail(v: &Value) -> (ReportSummary, ReportDetail) {
 #[serde(default)]
 pub struct ReportDetail {
     pub reporter_name: Option<String>,
+    pub reporter_profile_picture: Option<String>,
     pub assignee_name: Option<String>,
     pub severity_score: Option<f64>,
     pub severity_rating: Option<String>,
@@ -1066,7 +1158,7 @@ pub fn parse_program_summary(v: &Value) -> ProgramSummary {
         name: str_attr(v, "name").unwrap_or_default(),
         currency: str_attr(v, "currency"),
         policy: str_attr(v, "policy"),
-        profile_picture: str_attr(v, "profile_picture"),
+        profile_picture: picture_attr(v, "profile_picture"),
         submission_state: str_attr(v, "submission_state"),
         triage_active: bool_attr(v, "triage_active"),
         state: str_attr(v, "state"),
@@ -1357,7 +1449,9 @@ pub fn parse_hacktivity(v: &Value) -> HacktivityItem {
         latest_disclosable_activity_at: str_attr(v, "latest_disclosable_activity_at"),
         program_handle: rel_str(v, "program", "handle"),
         program_name: rel_str(v, "program", "name"),
+        program_profile_picture: rel_picture(v, "program"),
         reporter_name: rel_str(v, "reporter", "name").or_else(|| rel_str(v, "reporter", "username")),
+        reporter_profile_picture: rel_picture(v, "reporter"),
         summary: rel_str(v, "report_generated_content", "hacktivity_summary"),
     }
 }

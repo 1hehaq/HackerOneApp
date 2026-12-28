@@ -80,5 +80,5 @@ pub fn connect(s: &State, ui: &Ui, insets: Insets) -> El {
         .w_full(),
     );
 
-    page(ui, top, scroll_body(ui, form, insets, insets.bottom + S6))
+    page(ui, top, scroll_body(ui, s, form, insets, insets.bottom + S6))
 }

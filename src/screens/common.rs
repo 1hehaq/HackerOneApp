@@ -21,7 +21,7 @@ pub fn bounty_pill(ui: &Ui, amount: f64, currency: Option<&str>) -> El {
     status_pill(ui, &format_money(amount, currency.unwrap_or("USD")), ui.p.mint)
 }
 
-pub fn report_card(ui: &Ui, r: &ReportSummary) -> El {
+pub fn report_card(ui: &Ui, s: &State, r: &ReportSummary) -> El {
     let id = r.id.clone();
     let mut pills = row().w_full().gap(S2).flex_wrap().center_y();
     pills = pills.child(report_state_pill(ui, &r.state));
@@ -45,8 +45,9 @@ pub fn report_card(ui: &Ui, r: &ReportSummary) -> El {
                 .w_full()
                 .center_y()
                 .gap(S2)
+                .child(report_program_logo(ui, s, r, 24.0))
                 .child(
-                    text(r.program_label())
+                    text(r.program_label_ref())
                         .font(ui.ty.caption_medium())
                         .color(ui.text2())
                         .grow(1.0)
@@ -80,8 +81,8 @@ pub fn report_card(ui: &Ui, r: &ReportSummary) -> El {
     .key(format!("card-open-report-{}", r.id))
 }
 
-pub fn program_logo(ui: &Ui, s: &State, p: &ProgramSummary, size: f32) -> El {
-    if let Some(url) = p.logo_url() {
+pub fn image_logo(ui: &Ui, s: &State, url: Option<String>, initials_text: &str, size: f32) -> El {
+    if let Some(url) = url {
         if let Some(img) = s.logo_image(&url) {
             return el()
                 .size(size, size)
@@ -102,9 +103,42 @@ pub fn program_logo(ui: &Ui, s: &State, p: &ProgramSummary, size: f32) -> El {
                     s.request_logo(&request_url);
                 }
             })
-            .child(text(p.initials()).font(ui.ty.caption_medium()).color(ui.p.text));
+            .child(text(initials_text).font(ui.ty.caption_medium()).color(ui.p.text));
     }
-    avatar(ui, &p.initials(), size)
+    avatar(ui, initials_text, size)
+}
+
+pub fn user_avatar(ui: &Ui, s: &State, url: Option<String>, initials_text: &str, size: f32) -> El {
+    image_logo(ui, s, url, initials_text, size)
+}
+
+pub fn program_logo(ui: &Ui, s: &State, p: &ProgramSummary, size: f32) -> El {
+    image_logo(ui, s, p.logo_url(), &p.initials(), size)
+}
+
+pub fn report_program_logo(ui: &Ui, s: &State, r: &ReportSummary, size: f32) -> El {
+    let url = r.program_logo_url().or_else(|| {
+        r.program_handle
+            .as_deref()
+            .and_then(|h| s.program_by_handle(h))
+            .and_then(|p| p.logo_url())
+    });
+    image_logo(ui, s, url, &initials(r.program_label_ref()), size)
+}
+
+pub fn hacktivity_program_logo(ui: &Ui, s: &State, h: &HacktivityItem, size: f32) -> El {
+    let url = h.program_logo_url().or_else(|| {
+        h.program_handle
+            .as_deref()
+            .and_then(|handle| s.program_by_handle(handle))
+            .and_then(|p| p.logo_url())
+    });
+    image_logo(ui, s, url, &initials(h.program_label_ref()), size)
+}
+
+pub fn hacktivity_reporter_avatar(ui: &Ui, s: &State, h: &HacktivityItem, size: f32) -> El {
+    let name = h.reporter_name.clone().unwrap_or_else(|| "HackerOne".to_string());
+    image_logo(ui, s, h.reporter_avatar_url(), &initials(&name), size)
 }
 
 pub fn program_card(ui: &Ui, s: &State, p: &ProgramSummary) -> El {
@@ -116,7 +150,7 @@ pub fn program_card(ui: &Ui, s: &State, p: &ProgramSummary) -> El {
         has_tags = true;
     }
     for tag in p.tags().into_iter().take(3) {
-        tags = tags.child(tag_pill(ui, &tag));
+        tags = tags.child(tag_pill(ui, tag));
         has_tags = true;
     }
     if p.bookmarked {
@@ -150,7 +184,7 @@ pub fn program_card(ui: &Ui, s: &State, p: &ProgramSummary) -> El {
                         .min_w(0.0)
                         .gap(2.0)
                         .child(
-                            text(p.display_name())
+                            text(p.display_name_ref())
                                 .font(ui.ty.card_title())
                                 .color(ui.p.text)
                                 .wrap()
@@ -178,7 +212,7 @@ pub fn program_card(ui: &Ui, s: &State, p: &ProgramSummary) -> El {
 
     card_tap(
         ui,
-        format!("Open program {}: {}", p.handle, p.display_name()),
+        format!("Open program {}: {}", p.handle, p.display_name_ref()),
         move |s, tx| {
             s.open_program(&handle);
             tx.haptic(Haptic::Selection);
@@ -188,11 +222,11 @@ pub fn program_card(ui: &Ui, s: &State, p: &ProgramSummary) -> El {
     .key(format!("card-open-program-{}", p.handle))
 }
 
-pub fn notification_row(ui: &Ui, n: &Notification, unread: bool) -> El {
+pub fn notification_row(ui: &Ui, s: &State, n: &Notification, unread: bool) -> El {
     let id = n.id.clone();
     let route = n.route();
     let title = n.title();
-    row()
+    let mut row_el = row()
         .w_full()
         .min_h(64.0)
         .px(S4)
@@ -210,7 +244,13 @@ pub fn notification_row(ui: &Ui, n: &Notification, unread: bool) -> El {
             s.mark_notification_read(&id);
             s.handle_notification_click(&route, &id);
             tx.haptic(Haptic::Selection);
-        })
+        });
+    if let Some(program_name) = &n.program_name {
+        if let Some(p) = s.program_by_name(program_name) {
+            row_el = row_el.child(program_logo(ui, s, p, 32.0));
+        }
+    }
+    row_el
         .child(
             col()
                 .grow(1.0)

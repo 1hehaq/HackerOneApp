@@ -3,8 +3,8 @@
 use rune::tok::{Family, TextStyle};
 use rune::{Color, Spring};
 
-pub const MOTION: Spring = Spring::new(0.34, 0.08);
-pub const MOTION_FAST: Spring = Spring::new(0.22, 0.04);
+pub const MOTION: Spring = Spring::from_response(0.32, 0.9);
+pub const MOTION_FAST: Spring = Spring::from_response(0.22, 0.92);
 
 pub const S1: f32 = 4.0;
 pub const S2: f32 = 8.0;
@@ -24,6 +24,12 @@ pub const CONTROL: f32 = 48.0;
 pub const TAB_BAR: f32 = 60.0;
 pub const TOP_BAR: f32 = 48.0;
 pub const PAGE_PAD: f32 = 16.0;
+
+pub const BORDER: f32 = 1.5;
+pub const SHADOW_Y: f32 = 4.0;
+pub const SHADOW_BLUR: f32 = 16.0;
+
+const SYSTEM_SANS: &str = "\"Helvetica Neue\", \"SF Pro Text\", \"Segoe UI\", Roboto, \"Noto Sans\", \"DejaVu Sans\", \"Liberation Sans\", sans-serif";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
@@ -60,11 +66,11 @@ impl Palette {
             surface: Color::srgb(0x0B0B0B),
             surface2: Color::srgb(0x141414),
             surface3: Color::srgb(0x1E1E1E),
-            border: Color::srgba(0xFFFFFF24),
-            border_strong: Color::srgba(0xFFFFFF59),
+            border: Color::srgba(0xFFFFFF30),
+            border_strong: Color::srgba(0xFFFFFF66),
             text: Color::srgb(0xFFFFFF),
-            text2: Color::srgba(0xFFFFFFCC),
-            text3: Color::srgba(0xFFFFFFA6),
+            text2: Color::srgb(0xD2D2D2),
+            text3: Color::srgb(0x9E9E9E),
             accent: Color::srgb(0xFFFFFF),
             accent_pressed: Color::srgb(0xE6E6E6),
             accent_text: Color::srgb(0xFFFFFF),
@@ -78,8 +84,8 @@ impl Palette {
             info: Color::srgb(0x9AD7FF),
             scrim: Color::srgba(0x000000CC),
             nav: Color::srgb(0x050505),
-            nav_border: Color::srgba(0xFFFFFF24),
-            shadow: Color::srgba(0x00000099),
+            nav_border: Color::srgba(0xFFFFFF30),
+            shadow: Color::srgba(0x000000CC),
         }
     }
 
@@ -89,8 +95,8 @@ impl Palette {
             surface: Color::srgb(0xFFFFFF),
             surface2: Color::srgb(0xEBEBEB),
             surface3: Color::srgb(0xDEDEDE),
-            border: Color::srgb(0xD0D0D0),
-            border_strong: Color::srgb(0x9A9A9A),
+            border: Color::srgb(0xC8C8C8),
+            border_strong: Color::srgb(0x8E8E8E),
             text: Color::srgb(0x0A0A0A),
             text2: Color::srgb(0x3A3A3A),
             text3: Color::srgb(0x5B5B5B),
@@ -107,8 +113,8 @@ impl Palette {
             info: Color::srgb(0x0A0A0A),
             scrim: Color::srgba(0x0000007A),
             nav: Color::srgb(0xFFFFFF),
-            nav_border: Color::srgb(0xD0D0D0),
-            shadow: Color::srgba(0x00000024),
+            nav_border: Color::srgb(0xC8C8C8),
+            shadow: Color::srgba(0x00000030),
         }
     }
 
@@ -141,102 +147,115 @@ impl Palette {
 #[derive(Clone, Copy, Debug)]
 pub struct Type {
     pub scale: f32,
+    pub system: bool,
 }
 
 impl Type {
-    pub fn new(scale: f32) -> Self {
-        Self { scale: scale.clamp(0.9, 1.3) }
+    pub fn new(scale: f32, system: bool) -> Self {
+        Self { scale: scale.clamp(0.9, 1.3), system }
     }
 
     fn s(&self, v: f32) -> f32 { (v * self.scale * 100.0).round() / 100.0 }
 
+    fn sans_family(&self) -> Family {
+        if self.system { Family::Named(SYSTEM_SANS) } else { Family::Sans }
+    }
+
+    fn display_family(&self) -> Family {
+        if self.system { Family::Named(SYSTEM_SANS) } else { Family::Named("Unbounded") }
+    }
+
+    fn mono_family(&self) -> Family {
+        if self.system { Family::SystemMono } else { Family::Mono }
+    }
+
     pub fn display(&self) -> TextStyle {
         TextStyle::new(self.s(30.0), 600.0)
-            .family(Family::Named("Unbounded"))
+            .family(self.display_family())
             .lh(self.s(34.0))
             .tracking(-0.75)
     }
 
     pub fn title(&self) -> TextStyle {
         TextStyle::new(self.s(21.0), 600.0)
-            .family(Family::Named("Unbounded"))
+            .family(self.display_family())
             .lh(self.s(26.0))
             .tracking(-0.25)
     }
 
     pub fn section(&self) -> TextStyle {
         TextStyle::new(self.s(18.0), 600.0)
-            .family(Family::Named("Unbounded"))
+            .family(self.display_family())
             .lh(self.s(22.0))
             .tracking(-0.1)
     }
 
     pub fn card_title(&self) -> TextStyle {
         TextStyle::new(self.s(15.0), 600.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(20.0))
             .tracking(-0.05)
     }
 
     pub fn body(&self) -> TextStyle {
         TextStyle::new(self.s(15.0), 400.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(22.0))
     }
 
     pub fn body_medium(&self) -> TextStyle {
         TextStyle::new(self.s(15.0), 500.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(22.0))
     }
 
     pub fn body_small(&self) -> TextStyle {
         TextStyle::new(self.s(13.5), 400.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(19.0))
     }
 
     pub fn button(&self) -> TextStyle {
         TextStyle::new(self.s(14.0), 600.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(18.0))
             .tracking(0.0)
     }
 
     pub fn label(&self) -> TextStyle {
         TextStyle::new(self.s(11.0), 600.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(15.0))
             .tracking(0.99)
     }
 
     pub fn caption(&self) -> TextStyle {
         TextStyle::new(self.s(12.0), 400.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(16.0))
     }
 
     pub fn caption_medium(&self) -> TextStyle {
         TextStyle::new(self.s(12.0), 500.0)
-            .family(Family::Sans)
+            .family(self.sans_family())
             .lh(self.s(16.0))
     }
 
     pub fn mono(&self) -> TextStyle {
         TextStyle::new(self.s(12.0), 500.0)
-            .family(Family::Mono)
+            .family(self.mono_family())
             .lh(self.s(18.0))
     }
 
     pub fn mono_small(&self) -> TextStyle {
         TextStyle::new(self.s(11.0), 500.0)
-            .family(Family::Mono)
+            .family(self.mono_family())
             .lh(self.s(16.0))
     }
 
     pub fn stat(&self) -> TextStyle {
         TextStyle::new(self.s(22.0), 600.0)
-            .family(Family::Named("Unbounded"))
+            .family(self.display_family())
             .lh(self.s(26.0))
             .tracking(-0.4)
     }
@@ -253,10 +272,10 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub fn new(dark: bool, scale: f32, reduced_motion: bool, high_contrast: bool, touch: bool) -> Self {
+    pub fn new(dark: bool, scale: f32, reduced_motion: bool, high_contrast: bool, touch: bool, system_font: bool) -> Self {
         Self {
             p: Palette::for_dark(dark),
-            ty: Type::new(scale),
+            ty: Type::new(scale, system_font),
             reduced_motion,
             high_contrast,
             touch,

@@ -11,29 +11,31 @@ This app is **unofficial and not affiliated with, endorsed by, or sponsored by H
 - **Inbox first** — needs-action, open, and resolved reports with search, sorting, severity, state, and bounty context.
 - **Report timelines** — summary, structured scope, weakness, bounties, duplicate links, activity, and attachments.
 - **Program intelligence** — overview, structured scope and exclusions, bounty table, policy versions, updates, weaknesses, and custom fields.
-- **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications.
+- **Local notifications** — polls while the app is open, deduplicates notifications, respects HackerOne content tiers, tracks unread state, and posts on-device notifications. On Android, a background JobScheduler check runs about every 15 minutes and can notify while the app is closed.
+- **Hacktivity** — in-app disclosed-report feed with filters, search, and sorting; opens disclosures inside the app instead of the browser.
 - **Account** — profile stats, earnings, payouts, invitations, hacktivity, and report intents.
 - **Privacy** — API token in the OS credential store, fail-closed encrypted local cache, app-switcher privacy cover, optional device lock, and Android screen-capture blocking.
-- **Dither Void design system** — black void, white/gray halftone dither, 8px geometry everywhere, minimal brief copy, Unbounded/Onest/Martian Mono, dark default plus light and system themes, and Lucide icons only where functional.
+- **Dither Void design system** — black void, native WGSL halftone dither, 8px geometry everywhere, minimal brief copy, Unbounded/Onest/Martian Mono with an App/System font setting, dark default plus light and system themes, stronger borders and shadows, native pull-to-refresh, and Lucide icons only where functional.
 
 ## Screenshots
 
-| Onboarding | Privacy |
+| Onboarding | Connect |
 | --- | --- |
-| ![Onboarding](docs/screenshots/onboarding-dark.png) | ![Privacy](docs/screenshots/privacy-dark.png) |
+| ![Onboarding](docs/screenshots/onboarding-dark.png) | ![Connect](docs/screenshots/connect-dark.png) |
 
 | Dark | Light |
 | --- | --- |
 | ![Home dark](docs/screenshots/home-dark.png) | ![Home light](docs/screenshots/home-light.png) |
 | ![Inbox](docs/screenshots/inbox-dark.png) | ![Report](docs/screenshots/report-dark.png) |
 | ![Program](docs/screenshots/program-dark.png) | ![Settings](docs/screenshots/settings-dark.png) |
-| ![Notifications](docs/screenshots/notifications-dark.png) | ![Profile](docs/screenshots/profile-dark.png) |
+| ![Hacktivity](docs/screenshots/hacktivity-dark.png) | ![Notifications](docs/screenshots/notifications-dark.png) |
+| ![Profile](docs/screenshots/profile-dark.png) | ![Programs](docs/screenshots/programs-dark.png) |
 
 ## Status and scope
 
 This app is a **read-first companion**. It does not submit reports, post comments, or change report state. Report intents and invitations are shown read-only; continue those actions on HackerOne.
 
-Notifications are **local only**. HackerOne does not provide remote push for personal API tokens, so it polls while the app is open and cannot notify you while it is closed.
+Notifications are **local only**. HackerOne does not provide remote push for personal API tokens. On Android, the app schedules a background check about every 15 minutes with JobScheduler and can post local notifications while the app is closed; on desktop it polls while the app is open. Background checks are best-effort and depend on Android battery and network scheduling.
 
 Attachments open in your browser. The app does not embed a browser.
 
@@ -145,7 +147,7 @@ llvm-objdump -p /tmp/libh1_mobile.so | grep LOAD   # expect align 2**14
 zipalign -c -P 16 4 target/android/h1-mobile/h1-mobile-arm64-v8a.apk
 ```
 
-Android resources in `res/` provide the adaptive HackerOne H1 launcher icon. The manifest declares `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `USE_BIOMETRIC`, and `VIBRATE`, disables backups and cleartext traffic, and registers the `researcher://` deep-link scheme.
+Android resources in `res/` provide the adaptive Dither Void H1 launcher icon: the white H1 mark over a faded halftone dither. The manifest declares `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `USE_BIOMETRIC`, `VIBRATE`, and `RECEIVE_BOOT_COMPLETED`, disables backups and cleartext traffic, and registers the `researcher://` deep-link scheme. `android/src/main/java/dev/researcher/app/` contains the host `Application` lifecycle hook and the background notification JobService.
 
 ### iOS
 
@@ -183,6 +185,7 @@ Links received before connecting or while the app is locked are held and applied
 - Retries once on `409`, `500`, `502`, `503`, and `504`; overall request timeout is 30 seconds.
 - Paginates list endpoints and caps pages to keep mobile requests bounded.
 - Polls every 15–300 seconds (default 30) while the app is open; configurable in Settings.
+- On Android, a persisted JobScheduler job checks notifications about every 15 minutes while the app is closed; it reads the token from the OS credential store and posts local notifications for new unread items.
 - Notification content follows HackerOne's content tier (`full`, `minimal`, `none`).
 - Hacktivity requests `queryString=disclosed:true` and filters to disclosed items.
 - Invitations fetch open program and pentest invitations.
@@ -194,6 +197,7 @@ Links received before connecting or while the app is locked are held and applied
 src/
   api.rs          HackerOne API client, auth, pagination, error mapping
   app.rs          Rune App lifecycle, hooks, notification click routing
+  dither.rs       Native WGSL halftone dither shader
   icons.rs        Generated Lucide icon subset
   models.rs       Domain models, JSON:API parsers, formatting helpers
   state.rs        App state, navigation, sync, notifications, deep links, privacy
@@ -207,7 +211,9 @@ assets/
   fonts/          Unbounded, Onest, Martian Mono + OFL license texts
   icons/          Lucide SVGs + ISC license
   licenses/       Rune MIT license text
+android/          Android host sources (H1App, BackgroundSyncJob)
 res/              Android adaptive launcher icon
+docs/logo.png     Dither Void H1 mark logo
 docs/screenshots/ README screenshots
 ```
 
@@ -224,8 +230,9 @@ The unit tests cover base64 RFC 4648 vectors and malformed input, URL encoding, 
 ## Known limitations
 
 - Read-only: no report submission, comments, or state changes.
-- Local notifications only; no remote push while the app is closed.
-- Polling runs only while the app is open.
+- Local notifications only; no remote push.
+- Background notification checks run on Android only (about every 15 minutes, best-effort); desktop polls while the app is open.
+- The HackerOne notifications endpoint can occasionally return server errors; failures are isolated and retried on the next poll or background check.
 - Attachments open in the system browser.
 - App lock is Android-only in the pinned Rune revision; desktop/iOS show it as unavailable.
 - iOS build and iOS biometrics/capture exclusion are not verified here.

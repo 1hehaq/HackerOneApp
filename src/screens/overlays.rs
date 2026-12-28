@@ -7,26 +7,9 @@ use crate::ui::{
     ButtonKind, Insets, button, spinner, toast_transition, toast_view,
 };
 
-fn dither_bg(s: &State, width: f32, height: f32) -> Option<El> {
-    s.dither.as_ref().map(|img| {
-        el()
-            .key("overlay-dither")
-            .absolute(0.0, 0.0)
-            .w(width)
-            .h(height)
-            .pixels(img.pixels())
-            .a11y_hidden()
-    })
-}
-
-pub fn splash(s: &State, ui: &Ui, width: f32, height: f32) -> El {
-    let void = Color::srgb(0x050505);
+pub fn splash(_s: &State, ui: &Ui, width: f32, height: f32) -> El {
     let white = Color::WHITE;
-    let mut root = el().w_full().h_full().fill(void);
-    if let Some(layer) = dither_bg(s, width, height) {
-        root = root.child(layer);
-    }
-    root = root.child(
+    let root = el().w_full().h_full().child(
         el()
             .absolute(0.0, 0.0)
             .w(width)
@@ -57,20 +40,7 @@ pub fn splash(s: &State, ui: &Ui, width: f32, height: f32) -> El {
 }
 
 pub fn privacy_cover(s: &State, ui: &Ui) -> El {
-    let void = Color::srgb(0x050505);
-    let mut root = el().w_full().h_full().fill(void);
-    if let Some(img) = &s.dither {
-        root = root.child(
-            el()
-                .key("privacy-dither")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .pixels(img.pixels())
-                .a11y_hidden(),
-        );
-    }
-    root = root.child(
+    let root = el().w_full().h_full().child(
         el()
             .absolute(0.0, 0.0)
             .w_full()
@@ -89,7 +59,7 @@ pub fn privacy_cover(s: &State, ui: &Ui) -> El {
                     .size(72.0, 72.0)
                     .radius(R_LG)
                     .fill(ui.p.surface2)
-                    .border(1.0, ui.border())
+                    .border(BORDER, ui.border())
                     .center()
                     .child(icon(&icons::LOCK, 32.0).color(ui.p.text)),
             )

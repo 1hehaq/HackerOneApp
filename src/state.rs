@@ -1,5 +1,6 @@
 //! Application state, navigation, sync, notifications, deep links, and privacy controls.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -72,7 +73,7 @@ pub struct Toast {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnboardingStep {
     Welcome,
-    Privacy,
+    Connect,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +92,7 @@ pub enum Screen {
     Search,
     Invitations,
     Hacktivity,
+    HacktivityDetail(String),
     Intents,
     About,
 }
@@ -100,6 +102,7 @@ pub enum Tab {
     Home,
     Inbox,
     Programs,
+    Hacktivity,
     Account,
 }
 
@@ -175,6 +178,44 @@ pub enum NotificationFilter {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HacktivityFilter {
+    All,
+    Bounties,
+    Critical,
+    High,
+    Medium,
+    Low,
+    Cve,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HacktivitySort {
+    Newest,
+    Oldest,
+    HighestBounty,
+    LowestBounty,
+    Severity,
+    Votes,
+    Title,
+    Program,
+}
+
+impl HacktivitySort {
+    pub fn label(self) -> &'static str {
+        match self {
+            HacktivitySort::Newest => "Newest",
+            HacktivitySort::Oldest => "Oldest",
+            HacktivitySort::HighestBounty => "Highest bounty",
+            HacktivitySort::LowestBounty => "Lowest bounty",
+            HacktivitySort::Severity => "Highest severity",
+            HacktivitySort::Votes => "Most votes",
+            HacktivitySort::Title => "Title A–Z",
+            HacktivitySort::Program => "Program A–Z",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchTab {
     Reports,
     Programs,
@@ -210,6 +251,7 @@ pub enum ScopeFilter {
 pub enum Sheet {
     Sort,
     ProgramSort,
+    HacktivitySort,
     ReportActions(String),
     ProgramActions(String),
     TokenHelp,
@@ -281,6 +323,10 @@ pub struct State {
     pub reports: Vec<ReportSummary>,
     pub programs: Vec<ProgramSummary>,
     pub notifications: Vec<Notification>,
+    pub report_index: HashMap<String, usize>,
+    pub program_index: HashMap<String, usize>,
+    pub program_name_index: HashMap<String, usize>,
+    pub hacktivity_index: HashMap<String, usize>,
     pub balance: Option<f64>,
     pub earnings: Vec<Earning>,
     pub payouts: Vec<Payout>,
@@ -316,6 +362,7 @@ pub struct State {
 
     pub screen: Screen,
     pub tab: Tab,
+    pub nav_epoch: u64,
     pub stack: Vec<Screen>,
     pub sheet: Option<Sheet>,
     pub toast: Option<Toast>,
@@ -334,6 +381,8 @@ pub struct State {
     pub program_filter: ProgramFilter,
     pub program_sort: ProgramSort,
     pub notification_filter: NotificationFilter,
+    pub hacktivity_filter: HacktivityFilter,
+    pub hacktivity_sort: HacktivitySort,
     pub search_tab: SearchTab,
     pub program_tab: ProgramTab,
     pub report_tab: ReportTab,
@@ -344,6 +393,7 @@ pub struct State {
     pub inbox_query: TextEdit,
     pub search_query: TextEdit,
     pub program_query: TextEdit,
+    pub hacktivity_query: TextEdit,
     pub username_input: TextEdit,
     pub token_input: SecretInput,
     pub connect_error: Option<ApiError>,
@@ -352,10 +402,12 @@ pub struct State {
     pub capture_applied: Option<bool>,
     pub chrome_applied: Option<bool>,
     pub image_cache: Option<ImageCache>,
-    pub dither: Option<Image>,
     pub logo_images: HashMap<String, Image>,
     pub logo_loading: HashSet<String>,
     pub logo_failed: HashSet<String>,
+    pub pull_opacity: rune::Live<f32>,
+    pub pull_offset: rune::Live<[f32; 2]>,
+    pub pull_armed: bool,
 }
 
 impl State {
@@ -375,6 +427,10 @@ impl State {
             reports: Vec::new(),
             programs: Vec::new(),
             notifications: Vec::new(),
+            report_index: HashMap::new(),
+            program_index: HashMap::new(),
+            program_name_index: HashMap::new(),
+            hacktivity_index: HashMap::new(),
             balance: None,
             earnings: Vec::new(),
             payouts: Vec::new(),
@@ -406,6 +462,7 @@ impl State {
             seen_notification_ids: HashSet::new(),
             screen: Screen::Onboarding(OnboardingStep::Welcome),
             tab: Tab::Home,
+            nav_epoch: 0,
             stack: Vec::new(),
             sheet: None,
             toast: None,
@@ -422,6 +479,8 @@ impl State {
             program_filter: ProgramFilter::All,
             program_sort: ProgramSort::Name,
             notification_filter: NotificationFilter::All,
+            hacktivity_filter: HacktivityFilter::All,
+            hacktivity_sort: HacktivitySort::Newest,
             search_tab: SearchTab::Reports,
             program_tab: ProgramTab::Overview,
             report_tab: ReportTab::Overview,
@@ -431,6 +490,7 @@ impl State {
             inbox_query: TextEdit::new(""),
             search_query: TextEdit::new(""),
             program_query: TextEdit::new(""),
+            hacktivity_query: TextEdit::new(""),
             username_input: TextEdit::new(""),
             token_input: SecretInput::new(""),
             connect_error: None,
@@ -439,16 +499,17 @@ impl State {
             capture_applied: None,
             chrome_applied: None,
             image_cache: None,
-            dither: None,
             logo_images: HashMap::new(),
             logo_loading: HashSet::new(),
             logo_failed: HashSet::new(),
+            pull_opacity: rune::Live::new(0.0),
+            pull_offset: rune::Live::new([0.0, -44.0]),
+            pull_armed: false,
         }
     }
 
     pub fn setup(&mut self, waker: Waker) {
         let cache = ImageCache::new(waker);
-        self.dither = Some(cache.load(&include_bytes!("../assets/dither.png")[..]));
         self.image_cache = Some(cache);
         self.bootstrap();
     }
@@ -458,6 +519,46 @@ impl State {
             "light" => false,
             "system" => system_dark,
             _ => true,
+        }
+    }
+
+    pub fn set_font(&mut self, font: &str) {
+        self.settings.font = if font == "system" { "system" } else { "app" }.to_string();
+        self.persist_settings();
+    }
+
+    pub fn set_pull(&mut self, value: f32, syncing: bool) -> bool {
+        let v = value.clamp(0.0, 96.0);
+        let alpha = if syncing { 1.0 } else { (v / 40.0).clamp(0.0, 1.0) };
+        let y = if syncing { 6.0 } else { (-44.0 + v * 0.75).clamp(-44.0, 28.0) };
+        let b = self.pull_opacity.set(alpha);
+        let c = self.pull_offset.set([0.0, y]);
+        b || c
+    }
+
+    pub fn snap_pull(&mut self) {
+        self.pull_opacity.snap(0.0);
+        self.pull_offset.snap([0.0, -44.0]);
+        self.pull_armed = false;
+    }
+
+    pub fn rebuild_indexes(&mut self) {
+        self.program_index.clear();
+        self.program_name_index.clear();
+        self.report_index.clear();
+        self.hacktivity_index.clear();
+        for (i, p) in self.programs.iter().enumerate() {
+            self.program_index.insert(p.handle.clone(), i);
+            let name = p.display_name_ref().trim().to_lowercase();
+            if !name.is_empty() {
+                self.program_name_index.entry(name).or_insert(i);
+            }
+        }
+        for (i, r) in self.reports.iter().enumerate() {
+            self.report_index.insert(r.id.clone(), i);
+        }
+        for (i, h) in self.hacktivity.iter().enumerate() {
+            self.hacktivity_index.insert(h.id.clone(), i);
         }
     }
 
@@ -510,15 +611,23 @@ impl State {
                 if let Some((username, _)) = session {
                     self.connected = true;
                     self.username = username;
+                    let changed = self.screen != Screen::Home;
                     self.screen = Screen::Home;
                     self.tab = Tab::Home;
                     self.stack.clear();
+                    if changed {
+                        self.bump_nav();
+                    }
                     self.finish_boot(lock, tx);
                     self.start_sync();
                 } else {
+                    let changed = self.screen != Screen::Onboarding(OnboardingStep::Welcome);
                     self.screen = Screen::Onboarding(OnboardingStep::Welcome);
                     self.tab = Tab::Home;
                     self.stack.clear();
+                    if changed {
+                        self.bump_nav();
+                    }
                     self.apply_pending_route(tx);
                 }
             }
@@ -534,10 +643,14 @@ impl State {
                         self.profile = Some(profile);
                         self.username = username;
                         self.connect_error = None;
+                        let changed = self.screen != Screen::Home;
                         self.screen = Screen::Home;
                         self.tab = Tab::Home;
                         self.stack.clear();
                         self.sheet = None;
+                        if changed {
+                            self.bump_nav();
+                        }
                         self.token_input.clear_and_hide();
                         let _ = cache_worker().send(CacheCommand::Clear(None));
                         self.start_sync();
@@ -559,6 +672,7 @@ impl State {
                     return;
                 }
                 self.syncing = false;
+                self.snap_pull();
                 let mut any_ok = false;
                 let mut first_err: Option<ApiError> = None;
                 let mut unauthorized = false;
@@ -625,11 +739,17 @@ impl State {
                         }
                     }
                 }
+                self.rebuild_indexes();
+                let program_names: HashMap<String, String> = self
+                    .programs
+                    .iter()
+                    .map(|p| (p.handle.clone(), p.display_name_ref().to_string()))
+                    .collect();
                 for r in &mut self.reports {
                     if r.program_name.as_deref().map(|n| n.trim().is_empty()).unwrap_or(true) {
                         if let Some(handle) = r.program_handle.as_deref() {
-                            if let Some(p) = self.programs.iter().find(|p| p.handle == handle) {
-                                r.program_name = Some(p.display_name());
+                            if let Some(name) = program_names.get(handle) {
+                                r.program_name = Some(name.clone());
                             }
                         }
                     }
@@ -698,6 +818,7 @@ impl State {
                     }
                     Err(e) => note(e, &mut first_err, &mut unauthorized),
                 }
+                self.rebuild_indexes();
                 if unauthorized {
                     self.auth_expired = true;
                 }
@@ -737,6 +858,7 @@ impl State {
                         } else {
                             self.reports.insert(0, summary);
                         }
+                        self.rebuild_indexes();
                         self.report_fetched_at.insert(id.clone(), now_unix());
                         self.report_details.insert(id.clone(), detail);
                         self.report_errors.remove(&id);
@@ -758,6 +880,7 @@ impl State {
                         } else {
                             self.programs.insert(0, detail.summary.clone());
                         }
+                        self.rebuild_indexes();
                         self.program_fetched_at.insert(handle.clone(), now_unix());
                         self.program_details.insert(handle.clone(), detail);
                         self.program_errors.remove(&handle);
@@ -1060,6 +1183,11 @@ impl State {
         self.program_filter = ProgramFilter::All;
         self.program_sort = ProgramSort::Name;
         self.notification_filter = NotificationFilter::All;
+        self.hacktivity_filter = HacktivityFilter::All;
+        self.hacktivity_sort = HacktivitySort::Newest;
+        self.hacktivity_query = TextEdit::new("");
+        self.snap_pull();
+        self.rebuild_indexes();
         self.search_tab = SearchTab::Reports;
         self.program_tab = ProgramTab::Overview;
         self.report_tab = ReportTab::Overview;
@@ -1086,6 +1214,7 @@ impl State {
         self.reset_account_state();
         self.screen = Screen::Onboarding(OnboardingStep::Welcome);
         self.tab = Tab::Home;
+        self.bump_nav();
         self.locked = false;
         self.privacy_cover = false;
         self.lock_error = None;
@@ -1115,13 +1244,16 @@ impl State {
         self.navigate(Screen::Connect);
     }
 
-    pub fn open_connect_onboarding(&mut self) {
+    pub fn open_onboarding_connect(&mut self) {
         self.connect_generation += 1;
         self.connecting = false;
         self.username_input = TextEdit::new("");
         self.token_input.clear_and_hide();
         self.connect_error = None;
-        self.navigate(Screen::Connect);
+        self.screen = Screen::Onboarding(OnboardingStep::Connect);
+        self.stack.clear();
+        self.sheet = None;
+        self.bump_nav();
     }
 
     pub fn back_to_welcome(&mut self) {
@@ -1132,6 +1264,11 @@ impl State {
         self.screen = Screen::Onboarding(OnboardingStep::Welcome);
         self.stack.clear();
         self.sheet = None;
+        self.bump_nav();
+    }
+
+    fn bump_nav(&mut self) {
+        self.nav_epoch = self.nav_epoch.wrapping_add(1);
     }
 
     pub fn tab_root(tab: Tab) -> Screen {
@@ -1139,12 +1276,16 @@ impl State {
             Tab::Home => Screen::Home,
             Tab::Inbox => Screen::Inbox,
             Tab::Programs => Screen::Programs,
+            Tab::Hacktivity => Screen::Hacktivity,
             Tab::Account => Screen::Profile,
         }
     }
 
     pub fn shows_tab_bar(&self) -> bool {
-        matches!(self.screen, Screen::Home | Screen::Inbox | Screen::Programs | Screen::Profile)
+        matches!(
+            self.screen,
+            Screen::Home | Screen::Inbox | Screen::Programs | Screen::Hacktivity | Screen::Profile
+        )
     }
 
     fn tab_for_screen(screen: &Screen) -> Option<Tab> {
@@ -1152,6 +1293,7 @@ impl State {
             Screen::Home => Some(Tab::Home),
             Screen::Inbox => Some(Tab::Inbox),
             Screen::Programs => Some(Tab::Programs),
+            Screen::Hacktivity => Some(Tab::Hacktivity),
             Screen::Profile => Some(Tab::Account),
             _ => None,
         }
@@ -1179,15 +1321,21 @@ impl State {
     }
 
     pub fn open_tab(&mut self, tab: Tab) {
+        let next = Self::tab_root(tab);
+        let changed = self.screen != next || self.tab != tab;
         self.save_program_view();
         self.tab = tab;
-        self.screen = Self::tab_root(tab);
+        self.screen = next;
         self.stack.clear();
         self.sheet = None;
+        if changed {
+            self.bump_nav();
+        }
     }
 
     pub fn navigate(&mut self, screen: Screen) {
-        if self.screen != screen {
+        let changed = self.screen != screen;
+        if changed {
             self.save_program_view();
             self.stack.push(self.screen.clone());
         }
@@ -1196,6 +1344,9 @@ impl State {
         }
         self.screen = screen;
         self.sheet = None;
+        if changed {
+            self.bump_nav();
+        }
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -1204,7 +1355,7 @@ impl State {
         }
         match &self.screen {
             Screen::Onboarding(OnboardingStep::Welcome) => return false,
-            Screen::Onboarding(OnboardingStep::Privacy) => return true,
+            Screen::Onboarding(OnboardingStep::Connect) => return true,
             _ => {}
         }
         !self.stack.is_empty()
@@ -1219,8 +1370,9 @@ impl State {
         }
         match &self.screen {
             Screen::Onboarding(OnboardingStep::Welcome) => return false,
-            Screen::Onboarding(OnboardingStep::Privacy) => {
+            Screen::Onboarding(OnboardingStep::Connect) => {
                 self.screen = Screen::Onboarding(OnboardingStep::Welcome);
+                self.bump_nav();
                 return true;
             }
             _ => {}
@@ -1234,20 +1386,24 @@ impl State {
                 let h = h.clone();
                 self.restore_program_view(&h);
             }
+            self.bump_nav();
             return true;
         }
         if let Screen::Connect = self.screen {
-            self.screen = Screen::Onboarding(OnboardingStep::Privacy);
+            self.screen = Screen::Onboarding(OnboardingStep::Connect);
+            self.bump_nav();
             return true;
         }
         let root = Self::tab_root(self.tab);
         if self.screen != root {
             self.screen = root;
+            self.bump_nav();
             return true;
         }
         if self.tab != Tab::Home {
             self.tab = Tab::Home;
             self.screen = Screen::Home;
+            self.bump_nav();
             return true;
         }
         false
@@ -1310,6 +1466,29 @@ impl State {
 
     pub fn open_hacktivity(&mut self) {
         self.navigate(Screen::Hacktivity);
+    }
+
+    pub fn open_hacktivity_item(&mut self, id: &str) {
+        self.navigate(Screen::HacktivityDetail(id.to_string()));
+    }
+
+    pub fn refresh_current(&mut self) {
+        if self.syncing || !self.connected {
+            return;
+        }
+        match &self.screen {
+            Screen::Report(id) => {
+                let id = id.clone();
+                self.start_sync();
+                self.reload_report(&id);
+            }
+            Screen::Program(handle) => {
+                let handle = handle.clone();
+                self.start_sync();
+                self.reload_program(&handle);
+            }
+            _ => self.start_sync(),
+        }
     }
 
     pub fn open_intents(&mut self) {
@@ -1582,85 +1761,120 @@ impl State {
     }
 
     pub fn report_by_id(&self, id: &str) -> Option<&ReportSummary> {
-        self.reports.iter().find(|r| r.id == id)
+        self.report_index.get(id).and_then(|&i| self.reports.get(i))
     }
 
     pub fn program_by_handle(&self, handle: &str) -> Option<&ProgramSummary> {
-        self.programs.iter().find(|p| p.handle == handle)
+        self.program_index.get(handle).and_then(|&i| self.programs.get(i))
     }
 
-    pub fn filtered_reports(&self) -> Vec<ReportSummary> {
+    pub fn program_by_name(&self, name: &str) -> Option<&ProgramSummary> {
+        let key = name.trim().to_lowercase();
+        self.program_name_index.get(&key).and_then(|&i| self.programs.get(i))
+    }
+
+    pub fn hacktivity_by_id(&self, id: &str) -> Option<&HacktivityItem> {
+        self.hacktivity_index.get(id).and_then(|&i| self.hacktivity.get(i))
+    }
+
+    pub fn filtered_report_indices(&self) -> Vec<usize> {
         let q = self.inbox_query.text.trim().to_lowercase();
-        let mut list: Vec<ReportSummary> = self
+        let mut list: Vec<usize> = self
             .reports
             .iter()
-            .filter(|r| match self.inbox_filter {
+            .enumerate()
+            .filter(|(_, r)| match self.inbox_filter {
                 InboxFilter::All => true,
                 InboxFilter::NeedsAction => r.needs_action(),
                 InboxFilter::Resolved => r.is_resolved(),
             })
-            .filter(|r| {
+            .filter(|(_, r)| {
                 q.is_empty()
                     || r.title.to_lowercase().contains(&q)
-                    || r.program_label().to_lowercase().contains(&q)
+                    || r.program_label_ref().to_lowercase().contains(&q)
                     || r.id.contains(&q)
                     || r.weakness_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
             })
-            .cloned()
+            .map(|(i, _)| i)
             .collect();
         match self.inbox_sort {
-            InboxSort::Recent => list.sort_by(|a, b| {
-                parse_timestamp(b.activity_at().unwrap_or(""))
-                    .unwrap_or(0)
-                    .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
+            InboxSort::Recent => list.sort_by_cached_key(|&i| {
+                Reverse(parse_timestamp(self.reports[i].activity_at().unwrap_or("")).unwrap_or(0))
             }),
-            InboxSort::Newest => list.sort_by(|a, b| {
-                parse_timestamp(b.submitted_at.as_deref().unwrap_or(""))
-                    .unwrap_or(0)
-                    .cmp(&parse_timestamp(a.submitted_at.as_deref().unwrap_or("")).unwrap_or(0))
+            InboxSort::Newest => list.sort_by_cached_key(|&i| {
+                Reverse(parse_timestamp(self.reports[i].submitted_at.as_deref().unwrap_or("")).unwrap_or(0))
             }),
-            InboxSort::Oldest => list.sort_by(|a, b| {
-                parse_timestamp(a.submitted_at.as_deref().unwrap_or(""))
-                    .unwrap_or(i64::MAX)
-                    .cmp(&parse_timestamp(b.submitted_at.as_deref().unwrap_or("")).unwrap_or(i64::MAX))
+            InboxSort::Oldest => list.sort_by_cached_key(|&i| {
+                parse_timestamp(self.reports[i].submitted_at.as_deref().unwrap_or("")).unwrap_or(i64::MAX)
             }),
-            InboxSort::Bounty => list.sort_by(|a, b| {
-                b.bounty_amount
+            InboxSort::Bounty => list.sort_by(|&a, &b| {
+                self.reports[b]
+                    .bounty_amount
                     .unwrap_or(0.0)
-                    .partial_cmp(&a.bounty_amount.unwrap_or(0.0))
+                    .partial_cmp(&self.reports[a].bounty_amount.unwrap_or(0.0))
                     .unwrap_or(std::cmp::Ordering::Equal)
             }),
-            InboxSort::Severity => list.sort_by(|a, b| {
-                severity_rank(b.severity_rating.as_deref())
-                    .cmp(&severity_rank(a.severity_rating.as_deref()))
-                    .then_with(|| {
-                        parse_timestamp(b.activity_at().unwrap_or(""))
-                            .unwrap_or(0)
-                            .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
-                    })
+            InboxSort::Severity => list.sort_by_cached_key(|&i| {
+                let r = &self.reports[i];
+                (
+                    Reverse(severity_rank(r.severity_rating.as_deref())),
+                    Reverse(parse_timestamp(r.activity_at().unwrap_or("")).unwrap_or(0)),
+                )
             }),
-            InboxSort::Status => list.sort_by(|a, b| {
-                report_state_rank(&a.state)
-                    .cmp(&report_state_rank(&b.state))
-                    .then_with(|| {
-                        parse_timestamp(b.activity_at().unwrap_or(""))
-                            .unwrap_or(0)
-                            .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
-                    })
+            InboxSort::Status => list.sort_by_cached_key(|&i| {
+                let r = &self.reports[i];
+                (
+                    report_state_rank(&r.state),
+                    Reverse(parse_timestamp(r.activity_at().unwrap_or("")).unwrap_or(0)),
+                )
             }),
-            InboxSort::Title => list.sort_by(|a, b| {
-                a.title.to_lowercase().cmp(&b.title.to_lowercase())
-            }),
+            InboxSort::Title => list.sort_by_cached_key(|&i| self.reports[i].title.to_lowercase()),
         }
         list
     }
 
-    pub fn filtered_programs(&self) -> Vec<ProgramSummary> {
+    fn sort_program_indices(&self, list: &mut [usize]) {
+        match self.program_sort {
+            ProgramSort::Name => list.sort_by_cached_key(|&i| self.programs[i].display_name_ref().to_lowercase()),
+            ProgramSort::Newest => list.sort_by_cached_key(|&i| {
+                let p = &self.programs[i];
+                (
+                    Reverse(parse_timestamp(p.started_accepting_at.as_deref().unwrap_or("")).unwrap_or(0)),
+                    p.display_name_ref().to_lowercase(),
+                )
+            }),
+            ProgramSort::Reports => list.sort_by_cached_key(|&i| {
+                let p = &self.programs[i];
+                (
+                    Reverse(p.number_of_reports_for_user.unwrap_or(0)),
+                    p.display_name_ref().to_lowercase(),
+                )
+            }),
+            ProgramSort::Earned => list.sort_by_cached_key(|&i| {
+                let p = &self.programs[i];
+                (
+                    Reverse((p.bounty_earned_for_user.unwrap_or(0.0) * 100.0).round() as i64),
+                    p.display_name_ref().to_lowercase(),
+                )
+            }),
+            ProgramSort::Bookmarked => list.sort_by_cached_key(|&i| {
+                let p = &self.programs[i];
+                (Reverse(p.bookmarked), p.display_name_ref().to_lowercase())
+            }),
+            ProgramSort::Gateway => list.sort_by_cached_key(|&i| {
+                let p = &self.programs[i];
+                (Reverse(p.gateway), p.display_name_ref().to_lowercase())
+            }),
+        }
+    }
+
+    pub fn filtered_program_indices(&self) -> Vec<usize> {
         let q = self.program_query.text.trim().to_lowercase();
-        let mut list: Vec<ProgramSummary> = self
+        let mut list: Vec<usize> = self
             .programs
             .iter()
-            .filter(|p| match self.program_filter {
+            .enumerate()
+            .filter(|(_, p)| match self.program_filter {
                 ProgramFilter::All => true,
                 ProgramFilter::Bounties => p.offers_bounties,
                 ProgramFilter::Bookmarked => p.bookmarked,
@@ -1668,142 +1882,163 @@ impl State {
                 ProgramFilter::OpenScope => p.open_scope,
                 ProgramFilter::FastPayouts => p.fast_payments,
             })
-            .filter(|p| {
+            .filter(|(_, p)| {
                 q.is_empty()
-                    || p.display_name().to_lowercase().contains(&q)
+                    || p.display_name_ref().to_lowercase().contains(&q)
                     || p.handle.to_lowercase().contains(&q)
             })
-            .cloned()
+            .map(|(i, _)| i)
             .collect();
-        match self.program_sort {
-            ProgramSort::Name => list.sort_by(|a, b| {
-                a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase())
-            }),
-            ProgramSort::Newest => list.sort_by(|a, b| {
-                parse_timestamp(b.started_accepting_at.as_deref().unwrap_or(""))
-                    .unwrap_or(0)
-                    .cmp(&parse_timestamp(a.started_accepting_at.as_deref().unwrap_or("")).unwrap_or(0))
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Reports => list.sort_by(|a, b| {
-                b.number_of_reports_for_user
-                    .unwrap_or(0)
-                    .cmp(&a.number_of_reports_for_user.unwrap_or(0))
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Earned => list.sort_by(|a, b| {
-                b.bounty_earned_for_user
-                    .unwrap_or(0.0)
-                    .partial_cmp(&a.bounty_earned_for_user.unwrap_or(0.0))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Bookmarked => list.sort_by(|a, b| {
-                b.bookmarked
-                    .cmp(&a.bookmarked)
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Gateway => list.sort_by(|a, b| {
-                b.gateway
-                    .cmp(&a.gateway)
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-        }
+        self.sort_program_indices(&mut list);
         list
     }
 
-    pub fn filtered_notifications(&self) -> Vec<Notification> {
-        let mut list: Vec<Notification> = self
+    pub fn filtered_notification_indices(&self) -> Vec<usize> {
+        let mut list: Vec<usize> = self
             .notifications
             .iter()
-            .filter(|n| match self.notification_filter {
+            .enumerate()
+            .filter(|(_, n)| match self.notification_filter {
                 NotificationFilter::All => true,
                 NotificationFilter::Unread => self.is_notification_unread(n),
             })
-            .cloned()
+            .map(|(i, _)| i)
             .collect();
-        list.sort_by(|a, b| {
-            parse_timestamp(b.created_at.as_deref().unwrap_or(""))
-                .unwrap_or(0)
-                .cmp(&parse_timestamp(a.created_at.as_deref().unwrap_or("")).unwrap_or(0))
+        list.sort_by_cached_key(|&i| {
+            Reverse(parse_timestamp(self.notifications[i].created_at.as_deref().unwrap_or("")).unwrap_or(0))
         });
         list
     }
 
-    pub fn search_reports(&self, query: &str) -> Vec<ReportSummary> {
+    pub fn filtered_hacktivity_indices(&self) -> Vec<usize> {
+        let q = self.hacktivity_query.text.trim().to_lowercase();
+        let mut list: Vec<usize> = self
+            .hacktivity
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.disclosed)
+            .filter(|(_, h)| match self.hacktivity_filter {
+                HacktivityFilter::All => true,
+                HacktivityFilter::Bounties => h.total_awarded_amount.unwrap_or(0.0) > 0.0,
+                HacktivityFilter::Critical => h
+                    .severity_rating
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case("critical"))
+                    .unwrap_or(false),
+                HacktivityFilter::High => h
+                    .severity_rating
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case("high"))
+                    .unwrap_or(false),
+                HacktivityFilter::Medium => h
+                    .severity_rating
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case("medium"))
+                    .unwrap_or(false),
+                HacktivityFilter::Low => h
+                    .severity_rating
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case("low"))
+                    .unwrap_or(false),
+                HacktivityFilter::Cve => !h.cve_ids.is_empty(),
+            })
+            .filter(|(_, h)| {
+                q.is_empty()
+                    || h.title.to_lowercase().contains(&q)
+                    || h.program_label_ref().to_lowercase().contains(&q)
+                    || h.program_handle.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || h.reporter_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || h.cve_ids.iter().any(|c| c.to_lowercase().contains(&q))
+                    || h.cwe.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || h.summary.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || h.id.contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        match self.hacktivity_sort {
+            HacktivitySort::Newest => list.sort_by_cached_key(|&i| {
+                Reverse(parse_timestamp(self.hacktivity[i].activity_at().unwrap_or("")).unwrap_or(0))
+            }),
+            HacktivitySort::Oldest => list.sort_by_cached_key(|&i| {
+                parse_timestamp(self.hacktivity[i].activity_at().unwrap_or("")).unwrap_or(i64::MAX)
+            }),
+            HacktivitySort::HighestBounty => list.sort_by_cached_key(|&i| {
+                let h = &self.hacktivity[i];
+                (
+                    Reverse((h.total_awarded_amount.unwrap_or(0.0) * 100.0).round() as i64),
+                    Reverse(parse_timestamp(h.activity_at().unwrap_or("")).unwrap_or(0)),
+                )
+            }),
+            HacktivitySort::LowestBounty => list.sort_by_cached_key(|&i| {
+                self.hacktivity[i]
+                    .total_awarded_amount
+                    .map(|a| (a * 100.0).round() as i64)
+                    .unwrap_or(i64::MAX)
+            }),
+            HacktivitySort::Severity => list.sort_by_cached_key(|&i| {
+                let h = &self.hacktivity[i];
+                (
+                    Reverse(severity_rank(h.severity_rating.as_deref())),
+                    Reverse(parse_timestamp(h.activity_at().unwrap_or("")).unwrap_or(0)),
+                )
+            }),
+            HacktivitySort::Votes => list.sort_by_cached_key(|&i| {
+                let h = &self.hacktivity[i];
+                (
+                    Reverse(h.votes.unwrap_or(0)),
+                    Reverse(parse_timestamp(h.activity_at().unwrap_or("")).unwrap_or(0)),
+                )
+            }),
+            HacktivitySort::Title => list.sort_by_cached_key(|&i| self.hacktivity[i].title.to_lowercase()),
+            HacktivitySort::Program => list.sort_by_cached_key(|&i| {
+                let h = &self.hacktivity[i];
+                (h.program_label_ref().to_lowercase(), h.title.to_lowercase())
+            }),
+        }
+        list
+    }
+
+    pub fn search_report_indices(&self, query: &str) -> Vec<usize> {
         let q = query.trim().to_lowercase();
         if q.is_empty() {
             return Vec::new();
         }
-        let mut list: Vec<ReportSummary> = self
+        let mut list: Vec<usize> = self
             .reports
             .iter()
-            .filter(|r| {
+            .enumerate()
+            .filter(|(_, r)| {
                 r.title.to_lowercase().contains(&q)
-                    || r.program_label().to_lowercase().contains(&q)
+                    || r.program_label_ref().to_lowercase().contains(&q)
                     || r.id.contains(&q)
                     || r.weakness_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
                     || r.vulnerability_information.as_deref().unwrap_or("").to_lowercase().contains(&q)
             })
-            .cloned()
+            .map(|(i, _)| i)
             .collect();
-        list.sort_by(|a, b| {
-            parse_timestamp(b.activity_at().unwrap_or(""))
-                .unwrap_or(0)
-                .cmp(&parse_timestamp(a.activity_at().unwrap_or("")).unwrap_or(0))
+        list.sort_by_cached_key(|&i| {
+            Reverse(parse_timestamp(self.reports[i].activity_at().unwrap_or("")).unwrap_or(0))
         });
         list
     }
 
-    pub fn search_programs(&self, query: &str) -> Vec<ProgramSummary> {
+    pub fn search_program_indices(&self, query: &str) -> Vec<usize> {
         let q = query.trim().to_lowercase();
         if q.is_empty() {
             return Vec::new();
         }
-        let mut list: Vec<ProgramSummary> = self
+        let mut list: Vec<usize> = self
             .programs
             .iter()
-            .filter(|p| {
-                p.display_name().to_lowercase().contains(&q)
+            .enumerate()
+            .filter(|(_, p)| {
+                p.display_name_ref().to_lowercase().contains(&q)
                     || p.handle.to_lowercase().contains(&q)
                     || p.policy.as_deref().unwrap_or("").to_lowercase().contains(&q)
             })
-            .cloned()
+            .map(|(i, _)| i)
             .collect();
-        match self.program_sort {
-            ProgramSort::Name => list.sort_by(|a, b| {
-                a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase())
-            }),
-            ProgramSort::Newest => list.sort_by(|a, b| {
-                parse_timestamp(b.started_accepting_at.as_deref().unwrap_or(""))
-                    .unwrap_or(0)
-                    .cmp(&parse_timestamp(a.started_accepting_at.as_deref().unwrap_or("")).unwrap_or(0))
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Reports => list.sort_by(|a, b| {
-                b.number_of_reports_for_user
-                    .unwrap_or(0)
-                    .cmp(&a.number_of_reports_for_user.unwrap_or(0))
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Earned => list.sort_by(|a, b| {
-                b.bounty_earned_for_user
-                    .unwrap_or(0.0)
-                    .partial_cmp(&a.bounty_earned_for_user.unwrap_or(0.0))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Bookmarked => list.sort_by(|a, b| {
-                b.bookmarked
-                    .cmp(&a.bookmarked)
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-            ProgramSort::Gateway => list.sort_by(|a, b| {
-                b.gateway
-                    .cmp(&a.gateway)
-                    .then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()))
-            }),
-        }
+        self.sort_program_indices(&mut list);
         list
     }
 
@@ -1892,6 +2127,7 @@ impl State {
         self.username = data.username;
         self.notifications_seeded = !self.notifications.is_empty();
         self.notifications_error = None;
+        self.rebuild_indexes();
     }
 
     pub fn toast(&mut self, message: impl Into<String>, kind: ToastKind) {
@@ -1929,6 +2165,7 @@ impl State {
         self.logo_failed.clear();
         self.sync_error = None;
         self.notifications_error = None;
+        self.rebuild_indexes();
         let (ack_tx, ack_rx) = mpsc::channel();
         let cleared = if cache_worker().send(CacheCommand::Clear(Some(ack_tx))).is_ok() {
             ack_rx.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err("Timed out clearing cache".to_string()))
@@ -2388,10 +2625,21 @@ fn fetch_logo(url: &str) -> Result<Vec<u8>, String> {
             .user_agent("HackerOne/0.1 (independent unofficial client)")
             .build()
     });
-    let resp = agent.get(url).call().map_err(|e| e.to_string())?;
+    let resp = agent
+        .get(url)
+        .set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
+        .set("Referer", "https://hackerone.com/")
+        .call()
+        .map_err(|e| e.to_string())?;
+    if let Some(content_type) = resp.header("Content-Type") {
+        let lower = content_type.to_ascii_lowercase();
+        if lower.contains("text/html") || lower.contains("application/json") {
+            return Err(format!("not an image: {content_type}"));
+        }
+    }
     let mut bytes = Vec::new();
     resp.into_reader()
-        .take(2 * 1024 * 1024)
+        .take(4 * 1024 * 1024)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.is_empty() {

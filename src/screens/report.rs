@@ -1,4 +1,7 @@
-use rune::{Color, El, Haptic, Tx, col, row, text};
+use std::cmp::Reverse;
+use std::sync::Arc;
+
+use rune::{Color, El, Haptic, Tx, col, el, row, text};
 
 use crate::models::*;
 use crate::state::{ReportTab, Sheet, State, ToastKind};
@@ -9,7 +12,9 @@ use crate::ui::{
     section_label, status_pill, tag_pill, top_bar,
 };
 
-use super::common::{bounty_pill, report_state_pill, severity_pill, status_banners};
+use super::common::{
+    bounty_pill, report_program_logo, report_state_pill, severity_pill, status_banners, user_avatar,
+};
 
 fn activity_color(ui: &Ui, kind: &str) -> Color {
     let k = kind.to_ascii_lowercase();
@@ -97,7 +102,7 @@ pub fn attachment_row(
         .child(text("Open").font(ui.ty.caption_medium()).color(ui.accent_text()))
 }
 
-fn activity_card(ui: &Ui, a: &Activity, report_id: &str, stale: bool) -> El {
+fn activity_card(ui: &Ui, s: &State, a: &Activity, report_id: &str, stale: bool) -> El {
     let color = activity_color(ui, &a.kind);
     let mut body = col()
         .w_full()
@@ -107,6 +112,13 @@ fn activity_card(ui: &Ui, a: &Activity, report_id: &str, stale: bool) -> El {
                 .w_full()
                 .center_y()
                 .gap(S2)
+                .child(user_avatar(
+                    ui,
+                    s,
+                    a.actor_avatar_url(),
+                    &initials(&a.actor_label()),
+                    28.0,
+                ))
                 .child(
                     col()
                         .grow(1.0)
@@ -192,10 +204,19 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                 .w_full()
                 .gap(S2)
                 .child(
-                    text(r.program_label())
-                        .font(ui.ty.caption_medium())
-                        .color(ui.accent_text())
-                        .truncate(),
+                    row()
+                        .w_full()
+                        .center_y()
+                        .gap(S2)
+                        .child(report_program_logo(ui, s, r, 28.0))
+                        .child(
+                            text(r.program_label_ref())
+                                .font(ui.ty.caption_medium())
+                                .color(ui.accent_text())
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .truncate(),
+                        ),
                 )
                 .child(
                     text(r.title.clone())
@@ -488,15 +509,39 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
                         empty_state(ui, "No activity yet", "Updates will appear here.", None),
                     ));
                 } else {
-                    let mut acts = d.activities.clone();
-                    acts.sort_by(|a, b| {
-                        parse_timestamp(b.created_at.as_deref().unwrap_or(""))
-                            .unwrap_or(0)
-                            .cmp(&parse_timestamp(a.created_at.as_deref().unwrap_or("")).unwrap_or(0))
+                    let mut order: Vec<usize> = (0..d.activities.len()).collect();
+                    order.sort_by_cached_key(|&i| {
+                        Reverse(parse_timestamp(d.activities[i].created_at.as_deref().unwrap_or("")).unwrap_or(0))
                     });
-                    for a in &acts {
-                        content = content.child(activity_card(ui, a, id, stale));
-                    }
+                    let order = Arc::new(order);
+                    let key_order = order.clone();
+                    let build_order = order.clone();
+                    let id_key = id.to_string();
+                    let id_build = id.to_string();
+                    let ui_copy = *ui;
+                    let rows = col()
+                        .key("activity-rows")
+                        .w_full()
+                        .gap(S3)
+                        .growth(rune::GrowthSpec::default())
+                        .virtual_rows_key_with(
+                            order.len(),
+                            120.0,
+                            move |s: &State, i, emit| {
+                                if let Some(d) = s.report_details.get(&id_key) {
+                                    emit(&d.activities[key_order[i]].id);
+                                } else {
+                                    emit("activity");
+                                }
+                            },
+                            move |s: &State, i| {
+                                let Some(d) = s.report_details.get(&id_build) else {
+                                    return el();
+                                };
+                                activity_card(&ui_copy, s, &d.activities[build_order[i]], &id_build, stale)
+                            },
+                        );
+                    content = content.child(rows);
                 }
             }
             ReportTab::Attachments => {
@@ -563,5 +608,5 @@ pub fn report(s: &State, ui: &Ui, insets: Insets, id: &str) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, insets.bottom + S6))
+    main.child(scroll_body(ui, s, content, insets, insets.bottom + S6))
 }

@@ -1,6 +1,6 @@
 use rune::{El, Haptic, HapticOutcome, ScrollSpec, Tx, col, el, row, text};
 
-use crate::state::{InboxSort, ProgramSort, ProgramTab, Sheet, State, ToastKind};
+use crate::state::{HacktivitySort, InboxSort, ProgramSort, ProgramTab, Sheet, State, ToastKind};
 use crate::theme::*;
 use crate::ui::{ButtonKind, Insets, action_row, button, link_button, section_label, sheet_transition};
 
@@ -161,6 +161,53 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                 }));
             (title, body)
         }
+        Sheet::HacktivitySort => {
+            let title = "Sort hacktivity".to_string();
+            let body = col()
+                .w_full()
+                .gap(S2)
+                .child(option_row(ui, HacktivitySort::Newest.label(), s.hacktivity_sort == HacktivitySort::Newest, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::Newest;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, HacktivitySort::Oldest.label(), s.hacktivity_sort == HacktivitySort::Oldest, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::Oldest;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, HacktivitySort::HighestBounty.label(), s.hacktivity_sort == HacktivitySort::HighestBounty, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::HighestBounty;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, HacktivitySort::LowestBounty.label(), s.hacktivity_sort == HacktivitySort::LowestBounty, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::LowestBounty;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, HacktivitySort::Severity.label(), s.hacktivity_sort == HacktivitySort::Severity, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::Severity;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, HacktivitySort::Votes.label(), s.hacktivity_sort == HacktivitySort::Votes, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::Votes;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, HacktivitySort::Title.label(), s.hacktivity_sort == HacktivitySort::Title, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::Title;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }))
+                .child(option_row(ui, HacktivitySort::Program.label(), s.hacktivity_sort == HacktivitySort::Program, |s, tx| {
+                    s.hacktivity_sort = HacktivitySort::Program;
+                    s.sheet = None;
+                    tx.haptic(Haptic::Selection);
+                }));
+            (title, body)
+        }
         Sheet::ReportActions(id) => {
             let title = format!("Report #{id}");
             let id_copy = id.clone();
@@ -278,7 +325,7 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
                 .gap(S3)
                 .child(paragraph(
                     ui,
-                    "Checks for new activity while the app is open. No remote push with API tokens.",
+                    "Checks for new activity while open, and in the background about every 15 minutes. No remote push with API tokens.",
                 ))
                 .child(paragraph(ui, "Content follows HackerOne's notification tier."))
                 .child(
@@ -362,7 +409,8 @@ pub fn sheet_overlay(s: &State, ui: &Ui, insets: Insets, height: f32) -> Option<
         .max_h(max_h)
         .fill(ui.p.surface)
         .radius(R_XL)
-        .border(1.0, ui.p.border_strong)
+        .border(BORDER, ui.p.border_strong)
+        .shadow(8.0, 32.0, ui.p.shadow)
         .clip_rounded(R_XL)
         .padding(S5)
         .gap(S4)

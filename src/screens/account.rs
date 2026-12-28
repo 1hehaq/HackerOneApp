@@ -5,14 +5,14 @@ use crate::models::*;
 use crate::state::{PermissionState, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
-    ButtonKind, Insets, action_row, avatar, button, card, chip_tab, divider, empty_state, info_row,
-    list_card, refresh_button, row_item, scroll_body, section_header, section_label, setting_row,
+    ButtonKind, Insets, action_row, button, card, chip_tab, divider, empty_state, info_row,
+    list_card, row_item, scroll_body, section_header, section_label, setting_row,
     setting_row_switch, settings_button, stat_tile, status_pill, tab_bar, tag_pill, top_bar,
 };
 
-use super::common::status_banners;
+use super::common::{program_logo, status_banners, user_avatar};
 
-fn earning_row(ui: &Ui, e: &Earning) -> El {
+fn earning_row(ui: &Ui, s: &State, e: &Earning) -> El {
     let amount = format_money(e.amount, e.currency.as_deref().unwrap_or("USD"));
     let mut r = row()
         .w_full()
@@ -34,6 +34,11 @@ fn earning_row(ui: &Ui, e: &Earning) -> El {
                 s.open_report(&id);
                 tx.haptic(Haptic::Selection);
             });
+    }
+    if let Some(handle) = &e.program_handle {
+        if let Some(p) = s.program_by_handle(handle) {
+            r = r.child(program_logo(ui, s, p, 32.0));
+        }
     }
     r.child(
         col()
@@ -153,7 +158,7 @@ fn payout_row(ui: &Ui, p: &Payout) -> El {
 }
 
 pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
-    let top = top_bar(ui, insets, "Earnings", true, Some(refresh_button(ui)));
+    let top = top_bar(ui, insets, "Earnings", true, None);
 
     let balance = s
         .balance
@@ -229,7 +234,7 @@ pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
             .child(if s.earnings.is_empty() {
                 card(ui, empty_state(ui, "No earnings yet", "Bounties will appear here.", None))
             } else {
-                list_card(ui, s.earnings.iter().map(|e| earning_row(ui, e)).collect())
+                list_card(ui, s.earnings.iter().map(|e| earning_row(ui, s, e)).collect())
             }),
     );
 
@@ -257,7 +262,7 @@ pub fn earnings(s: &State, ui: &Ui, insets: Insets) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, insets.bottom + S6))
+    main.child(scroll_body(ui, s, content, insets, insets.bottom + S6))
 }
 
 pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
@@ -267,10 +272,7 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
         "Account",
         false,
         Some(
-            row()
-                .gap(0.0)
-                .child(refresh_button(ui))
-                .child(settings_button(ui)),
+            settings_button(ui),
         ),
     );
 
@@ -300,7 +302,13 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
                 .w_full()
                 .center_y()
                 .gap(S3)
-                .child(avatar(ui, &initials(&display_name), 64.0))
+                .child(user_avatar(
+                    ui,
+                    s,
+                    p.and_then(|p| p.profile_picture_url()),
+                    &initials(&display_name),
+                    64.0,
+                ))
                 .child(
                     col()
                         .grow(1.0)
@@ -504,7 +512,7 @@ pub fn profile(s: &State, ui: &Ui, insets: Insets) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, S6))
+    main.child(scroll_body(ui, s, content, insets, S6))
         .child(tab_bar(ui, s, insets))
 }
 
@@ -513,6 +521,15 @@ fn theme_chip(ui: &Ui, label: &str, value: &str, current: &str) -> El {
     let value = value.to_string();
     chip_tab(ui, label, active, move |s, tx| {
         s.set_theme(&value, tx);
+        tx.haptic(Haptic::Selection);
+    })
+}
+
+fn font_chip(ui: &Ui, label: &str, value: &str, current: &str) -> El {
+    let active = current == value;
+    let value = value.to_string();
+    chip_tab(ui, label, active, move |s, tx| {
+        s.set_font(&value);
         tx.haptic(Haptic::Selection);
     })
 }
@@ -538,7 +555,13 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                 .w_full()
                 .center_y()
                 .gap(S3)
-                .child(avatar(ui, &initials(&s.username), 44.0))
+                .child(user_avatar(
+                    ui,
+                    s,
+                    s.profile.as_ref().and_then(|p| p.profile_picture_url()),
+                    &initials(&s.username),
+                    44.0,
+                ))
                 .child(
                     col()
                         .grow(1.0)
@@ -591,6 +614,17 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                 .child(theme_chip(ui, "Dark", "dark", &s.settings.theme))
                 .child(theme_chip(ui, "Light", "light", &s.settings.theme))
                 .child(theme_chip(ui, "System", "system", &s.settings.theme)),
+        )
+        .child(divider(ui))
+        .child(section_label(ui, "Font"))
+        .child(
+            row()
+                .w_full()
+                .gap(S2)
+                .flex_wrap()
+                .center_y()
+                .child(font_chip(ui, "App", "app", &s.settings.font))
+                .child(font_chip(ui, "System", "system", &s.settings.font)),
         );
     content = content.child(card(ui, appearance));
 
@@ -611,8 +645,8 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
         .child(section_label(ui, "Notifications"))
         .child(setting_row_switch(
             ui,
-            "Local notifications",
-            Some("While the app is open"),
+            "Notifications",
+            Some("Background checks every 15 min"),
             s.settings.notifications_enabled,
             |s, tx| {
                 s.set_notifications_enabled(!s.settings.notifications_enabled);
@@ -649,7 +683,7 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
                 .w_full()
                 .gap(S2)
                 .child(
-                    text("Check every")
+                    text("Check while open")
                         .font(ui.ty.card_title())
                         .color(ui.p.text),
                 )
@@ -785,7 +819,7 @@ pub fn settings(s: &State, ui: &Ui, insets: Insets) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, insets.bottom + S6))
+    main.child(scroll_body(ui, s, content, insets, insets.bottom + S6))
 }
 
 pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
@@ -892,5 +926,5 @@ pub fn about(s: &State, ui: &Ui, insets: Insets) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, insets.bottom + S6))
+    main.child(scroll_body(ui, s, content, insets, insets.bottom + S6))
 }

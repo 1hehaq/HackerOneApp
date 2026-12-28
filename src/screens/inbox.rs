@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use rune::{El, Haptic, col, row, text};
 
 use crate::state::{InboxFilter, Sheet, State};
 use crate::theme::*;
 use crate::ui::{
     ButtonKind, Insets, button, card, chip_tab, empty_state, error_state, link_button, loading_state,
-    notifications_button, refresh_button, scroll_body, tab_bar, text_field, top_bar,
+    notifications_button, scroll_body, tab_bar, text_field, top_bar,
 };
 
 use super::common::{report_card, status_banners};
@@ -16,16 +18,13 @@ pub fn inbox(s: &State, ui: &Ui, insets: Insets) -> El {
         "Inbox",
         false,
         Some(
-            row()
-                .gap(0.0)
-                .child(refresh_button(ui))
-                .child(notifications_button(ui, s.unread_count())),
+            notifications_button(ui, s.unread_count()),
         ),
     );
 
-    let list = s.filtered_reports();
+    let list = s.filtered_report_indices();
     let needs = s.needs_action_count();
-    let list_needs = list.iter().filter(|r| r.needs_action()).count();
+    let list_needs = list.iter().filter(|&&i| s.reports[i].needs_action()).count();
     let query = s.inbox_query.text.trim().to_string();
 
     let mut content = col()
@@ -88,7 +87,7 @@ pub fn inbox(s: &State, ui: &Ui, insets: Insets) -> El {
                 list_needs
             ))
             .font(ui.ty.caption())
-            .color(ui.text3()),
+            .color(ui.text2()),
         );
     }
 
@@ -145,15 +144,28 @@ pub fn inbox(s: &State, ui: &Ui, insets: Insets) -> El {
             ));
         }
     } else {
-        for r in &list {
-            content = content.child(report_card(ui, r));
-        }
+        let indices = Arc::new(list);
+        let key_indices = indices.clone();
+        let build_indices = indices.clone();
+        let ui_copy = *ui;
+        let rows = col()
+            .key("inbox-rows")
+            .w_full()
+            .gap(S3)
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows_key_with(
+                indices.len(),
+                148.0,
+                move |s: &State, i, emit| emit(&s.reports[key_indices[i]].id),
+                move |s: &State, i| report_card(&ui_copy, s, &s.reports[build_indices[i]]),
+            );
+        content = content.child(rows);
     }
 
     let mut main = col().w_full().h_full().child(top);
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, S6))
+    main.child(scroll_body(ui, s, content, insets, S6))
         .child(tab_bar(ui, s, insets))
 }

@@ -554,7 +554,7 @@ fn render_quote(ui: &Ui, kind: Option<BlockQuoteKind>, blocks: &[Block]) -> El {
         .items_start()
         .fill(ui.p.surface2)
         .radius(R_MD)
-        .border(1.0, ui.border())
+        .border(BORDER, ui.border())
         .padding(S3)
         .child(el().w(3.0).min_h(20.0).fill(accent).radius(R_PILL))
         .child(body.grow(1.0).min_w(0.0))
@@ -618,7 +618,7 @@ fn render_table(
         .gap(0.0)
         .fill(ui.p.surface2)
         .radius(R_MD)
-        .border(1.0, ui.border())
+        .border(BORDER, ui.border())
         .clip_rounded(R_MD);
     if !head.is_empty() {
         table = table.child(render_table_row(ui, alignments, head, cols, true));
@@ -718,7 +718,7 @@ fn render_code_block(ui: &Ui, lang: &str, code: &str) -> El {
         .gap(0.0)
         .fill(ui.p.surface2)
         .radius(R_MD)
-        .border(1.0, ui.border())
+        .border(BORDER, ui.border())
         .clip_rounded(R_MD)
         .child(header)
         .child(el().w_full().h(1.0).fill(ui.border()))

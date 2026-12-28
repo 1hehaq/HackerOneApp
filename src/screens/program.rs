@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use rune::{El, Haptic, col, el, row, text};
 
 use crate::models::*;
@@ -188,7 +191,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
             has_tags = true;
         }
         for tag in p.tags() {
-            tags = tags.child(tag_pill(ui, &tag));
+            tags = tags.child(tag_pill(ui, tag));
             has_tags = true;
         }
         if p.bookmarked {
@@ -223,7 +226,7 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                             .min_w(0.0)
                             .gap(2.0)
                             .child(
-                                text(p.display_name())
+                                text(p.display_name_ref())
                                     .font(ui.ty.title())
                                     .color(ui.p.text)
                                     .wrap(),
@@ -541,14 +544,14 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
             }
             ProgramTab::Scope => {
                 let mut scopes: Vec<StructuredScope> = Vec::new();
+                let mut seen_scopes: HashSet<String> = HashSet::new();
                 for sc in d.structured_scopes.iter().chain(
                     extras
                         .map(|e| e.structured_scopes.iter())
                         .into_iter()
                         .flatten(),
                 ) {
-                    let key = scope_key(sc);
-                    if !scopes.iter().any(|x| scope_key(x) == key) {
+                    if seen_scopes.insert(scope_key(sc)) {
                         scopes.push(sc.clone());
                     }
                 }
@@ -585,9 +588,23 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
                         empty_state(ui, "No scopes", "No assets match this filter.", None),
                     ));
                 } else {
-                    for sc in &filtered {
-                        content = content.child(scope_card(ui, sc));
-                    }
+                    let keys: Vec<String> = filtered.iter().map(scope_key).collect();
+                    let scopes = Arc::new(filtered);
+                    let key_scopes = Arc::new(keys);
+                    let build_scopes = scopes.clone();
+                    let ui_copy = *ui;
+                    let rows = col()
+                        .key("scope-rows")
+                        .w_full()
+                        .gap(S3)
+                        .growth(rune::GrowthSpec::default())
+                        .virtual_rows_key_with(
+                            scopes.len(),
+                            140.0,
+                            move |_s: &State, i, emit| emit(&key_scopes[i]),
+                            move |_s: &State, i| scope_card(&ui_copy, &build_scopes[i]),
+                        );
+                    content = content.child(rows);
                 }
                 if let Some(e) = extras {
                     if !e.scope_exclusions.is_empty() {
@@ -925,5 +942,5 @@ pub fn program(s: &State, ui: &Ui, insets: Insets, handle: &str) -> El {
     if let Some(b) = status_banners(s, ui) {
         main = main.child(b);
     }
-    main.child(scroll_body(ui, content, insets, insets.bottom + S6))
+    main.child(scroll_body(ui, s, content, insets, insets.bottom + S6))
 }

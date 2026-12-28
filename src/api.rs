@@ -366,11 +366,11 @@ impl ApiClient {
         let (items, _) = self.get_all(
             "/v1/hackers/hacktivity",
             &[
-                ("page[size]", "50"),
+                ("page[size]", "100"),
                 ("sort", "-latest_disclosable_activity_at"),
                 ("queryString", "disclosed:true"),
             ],
-            4,
+            6,
         )?;
         Ok(items
             .iter()
