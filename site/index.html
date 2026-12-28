@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-theme-pref="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HackerOne — Independent, unofficial HackerOne client for Android and desktop</title>
+  <meta name="description" content="HackerOne is an independent, unofficial HackerOne client for Android and desktop. Read-first inbox, reports, programs, hacktivity, and local notifications with your own API token. No backend, no analytics.">
+  <meta name="theme-color" content="#050505">
+  <meta name="color-scheme" content="dark light">
+  <link rel="canonical" href="https://hackerone-app.vercel.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HackerOne">
+  <meta property="og:title" content="HackerOne — Independent, unofficial HackerOne client">
+  <meta property="og:description" content="Read-first inbox, reports, programs, hacktivity, and local notifications for Android and desktop. Version 0.2.1.">
+  <meta property="og:url" content="https://hackerone-app.vercel.app/">
+  <meta property="og:image" content="https://hackerone-app.vercel.app/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="HackerOne — Independent, unofficial HackerOne client">
+  <meta name="twitter:description" content="Read-first inbox, reports, programs, hacktivity, and local notifications for Android and desktop. Version 0.2.1.">
+  <meta name="twitter:image" content="https://hackerone-app.vercel.app/assets/og-image.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/Unbounded.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/Onest.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <canvas id="dither" aria-hidden="true"></canvas>
+  <div class="void-fade" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="HackerOne — back to top">
+        <img class="brand-mark" src="assets/favicon-64.png" width="32" height="32" alt="">
+        <span class="brand-name">HackerOne</span>
+        <span class="brand-version mono">v0.2.1</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#download">Download</a>
+        <a href="#features">Features</a>
+        <a href="#screens">Screens</a>
+        <a href="#install">Install</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/1hehaq/h1app" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="segmented theme-switch" role="group" aria-label="Theme">
+          <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
+          <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-set="system" aria-pressed="false">System</button>
+        </div>
+        <button class="menu-btn" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
+          <svg class="icon icon-menu" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <svg class="icon icon-close" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-menu" id="mobile-menu" hidden>
+      <nav aria-label="Mobile">
+        <a href="#download">Download</a>
+        <a href="#features">Features</a>
+        <a href="#screens">Screens</a>
+        <a href="#install">Install</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/1hehaq/h1app" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+      <div class="segmented theme-switch" role="group" aria-label="Theme">
+        <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-set="system" aria-pressed="false">System</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="chip mono"><span class="chip-dot" aria-hidden="true"></span>v0.2.1 · 2026-12-28</p>
+        <div class="hero-brand">
+          <img class="hero-mark" src="assets/logo.png" width="96" height="96" alt="H1 mark">
+          <h1 id="hero-title">HackerOne</h1>
+        </div>
+        <p class="hero-lede">Independent, unofficial HackerOne client for Android and desktop.</p>
+        <p class="hero-sub">Read-first inbox, reports, programs, hacktivity, and local notifications — straight from <code>api.hackerone.com</code> with your own API token. No backend. No analytics.</p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary btn-download" href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/h1-mobile-0.2.1-arm64-v8a.apk">
+            <svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
+            <span class="btn-text">
+              <span class="btn-label">Download for Android</span>
+              <span class="btn-meta mono">arm64-v8a · APK</span>
+            </span>
+          </a>
+          <div class="cta-secondary">
+            <a class="btn btn-secondary" href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/h1-mobile-0.2.1-x86_64.apk">x86_64 APK</a>
+            <a class="btn btn-secondary" href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/h1-mobile-0.2.1-linux-x86_64">Linux x86_64</a>
+          </div>
+        </div>
+
+        <p class="hero-links mono">
+          <a href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/SHA256SUMS.txt">SHA256SUMS.txt</a>
+          <span aria-hidden="true">/</span>
+          <a href="https://github.com/1hehaq/h1app/releases/tag/v0.2.1" target="_blank" rel="noopener noreferrer">Release notes</a>
+          <span aria-hidden="true">/</span>
+          <a href="/latest.json">latest.json</a>
+        </p>
+
+        <dl class="hero-facts">
+          <div>
+            <dt class="mono">Version</dt>
+            <dd>0.2.1</dd>
+          </div>
+          <div>
+            <dt class="mono">Released</dt>
+            <dd>2026-12-28</dd>
+          </div>
+          <div>
+            <dt class="mono">Android</dt>
+            <dd>8.0+</dd>
+          </div>
+          <div>
+            <dt class="mono">License</dt>
+            <dd>MIT</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="hero-visual">
+        <div class="phone-stack">
+          <figure class="phone phone-back">
+            <img src="assets/screenshots/notifications-dark.png" width="780" height="1688" alt="Notifications screen with synthetic fixture data" loading="lazy" decoding="async">
+          </figure>
+          <figure class="phone phone-front">
+            <img src="assets/screenshots/home-dark.png" width="780" height="1688" alt="Home screen showing reports, programs, and balance with synthetic fixture data" fetchpriority="high" decoding="async">
+          </figure>
+          <div class="hero-badge">
+            <span class="mono badge-label">Latest release</span>
+            <span class="badge-version">0.2.1</span>
+            <span class="mono badge-date">2026-12-28</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download" aria-labelledby="download-title">
+      <div class="section-head">
+        <p class="eyebrow mono">Release</p>
+        <h2 id="download-title">Download 0.2.1</h2>
+        <p class="section-sub">Published 2026-12-28. Verify the checksum before installing.</p>
+      </div>
+
+      <div class="release-grid">
+        <div class="card release-card">
+          <h3 class="card-title">Downloads</h3>
+          <ul class="download-list">
+            <li class="download-row">
+              <div class="download-info">
+                <span class="download-platform">Android · arm64-v8a</span>
+                <span class="download-file mono">h1-mobile-0.2.1-arm64-v8a.apk</span>
+              </div>
+              <a class="btn btn-primary btn-sm" href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/h1-mobile-0.2.1-arm64-v8a.apk">
+                <svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
+                Download
+              </a>
+            </li>
+            <li class="download-row">
+              <div class="download-info">
+                <span class="download-platform">Android · x86_64</span>
+                <span class="download-file mono">h1-mobile-0.2.1-x86_64.apk</span>
+              </div>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/h1-mobile-0.2.1-x86_64.apk">
+                <svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
+                Download
+              </a>
+            </li>
+            <li class="download-row">
+              <div class="download-info">
+                <span class="download-platform">Linux · x86_64</span>
+                <span class="download-file mono">h1-mobile-0.2.1-linux-x86_64</span>
+              </div>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/h1-mobile-0.2.1-linux-x86_64">
+                <svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
+                Download
+              </a>
+            </li>
+          </ul>
+          <div class="release-links mono">
+            <a href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/SHA256SUMS.txt">SHA256SUMS.txt</a>
+            <a href="https://github.com/1hehaq/h1app/releases/tag/v0.2.1" target="_blank" rel="noopener noreferrer">Release on GitHub</a>
+            <a href="/latest.json">Update manifest</a>
+          </div>
+        </div>
+
+        <div class="card notes-card">
+          <h3 class="card-title">What’s new in 0.2.1</h3>
+          <ul class="notes-list">
+            <li>Notifications use the white H1 mark as both the status-bar small icon and the large icon.</li>
+            <li>New <strong>Test burner</strong> panel in Settings triggers every notification type.</li>
+            <li>Test notification previews a realistic program response.</li>
+            <li>Notification labels recognize payout and mention notifications.</li>
+          </ul>
+          <details class="checksums">
+            <summary>
+              <span>SHA-256 checksums</span>
+              <svg class="icon chevron" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </summary>
+            <ul class="checksum-list">
+              <li>
+                <span class="checksum-label mono">Android arm64</span>
+                <code class="checksum-hash">1b4a2f60cdd2252a444a83778c05cb3919ef72ec31e7bc2e3dcec2d5a3029839</code>
+                <button class="copy-btn" type="button" data-copy="1b4a2f60cdd2252a444a83778c05cb3919ef72ec31e7bc2e3dcec2d5a3029839" aria-label="Copy Android arm64 SHA-256 checksum">
+                  <svg class="icon icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                  <svg class="icon icon-check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                  <span class="copy-text mono">Copy</span>
+                </button>
+              </li>
+              <li>
+                <span class="checksum-label mono">Android x86_64</span>
+                <code class="checksum-hash">1a025ec0a174ea36280c5ffe8bcfecff375dc4932157f1620e9e8ba422404ce8</code>
+                <button class="copy-btn" type="button" data-copy="1a025ec0a174ea36280c5ffe8bcfecff375dc4932157f1620e9e8ba422404ce8" aria-label="Copy Android x86_64 SHA-256 checksum">
+                  <svg class="icon icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                  <svg class="icon icon-check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                  <span class="copy-text mono">Copy</span>
+                </button>
+              </li>
+              <li>
+                <span class="checksum-label mono">Linux x86_64</span>
+                <code class="checksum-hash">74893c8ccccd9c260659766aa3fd7b97c9f2f6311d4b54fe6c4da98a0789373a</code>
+                <button class="copy-btn" type="button" data-copy="74893c8ccccd9c260659766aa3fd7b97c9f2f6311d4b54fe6c4da98a0789373a" aria-label="Copy Linux x86_64 SHA-256 checksum">
+                  <svg class="icon icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                  <svg class="icon icon-check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                  <span class="copy-text mono">Copy</span>
+                </button>
+              </li>
+            </ul>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="section-head">
+        <p class="eyebrow mono">Features</p>
+        <h2 id="features-title">Built for the inbox</h2>
+        <p class="section-sub">A fast, focused, read-first companion for your HackerOne work.</p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="card feature-card">
+          <span class="feature-index mono">01</span>
+          <h3 class="card-title">Inbox first</h3>
+          <p>Needs-action, open, and resolved reports with search, sorting, severity, state, and bounty context.</p>
+        </article>
+        <article class="card feature-card">
+          <span class="feature-index mono">02</span>
+          <h3 class="card-title">Report timelines</h3>
+          <p>Summary, structured scope, weakness, bounties, duplicate links, activity, and attachments.</p>
+        </article>
+        <article class="card feature-card">
+          <span class="feature-index mono">03</span>
+          <h3 class="card-title">Program intelligence</h3>
+          <p>Scope and exclusions, bounty tables, policy versions, updates, weaknesses, and custom fields.</p>
+        </article>
+        <article class="card feature-card">
+          <span class="feature-index mono">04</span>
+          <h3 class="card-title">Local notifications</h3>
+          <p>On-device notifications with the white H1 mark. Android checks in the background about every 15 minutes; Test burner previews every type.</p>
+        </article>
+        <article class="card feature-card">
+          <span class="feature-index mono">05</span>
+          <h3 class="card-title">Hacktivity</h3>
+          <p>In-app disclosed-report feed with filters, search, and sorting. Disclosures open inside the app.</p>
+        </article>
+        <article class="card feature-card">
+          <span class="feature-index mono">06</span>
+          <h3 class="card-title">Privacy by design</h3>
+          <p>API token in the OS credential store, fail-closed encrypted cache, app lock, privacy cover, and capture blocking.</p>
+        </article>
+        <article class="card feature-card">
+          <span class="feature-index mono">07</span>
+          <h3 class="card-title">Dither Void</h3>
+          <p>Black void surfaces, native halftone dither, 8px geometry, and Unbounded, Onest, and Martian Mono type. Dark, light, and system themes.</p>
+        </article>
+        <article class="card feature-card">
+          <span class="feature-index mono">08</span>
+          <h3 class="card-title">Read-first</h3>
+          <p>No report submission, comments, or state changes. Intents and invitations are shown read-only; continue on HackerOne.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="screens" aria-labelledby="screens-title">
+      <div class="section-head">
+        <p class="eyebrow mono">Screens</p>
+        <h2 id="screens-title">Dither Void in practice</h2>
+        <p class="section-sub">Synthetic fixture data. Dark and light themes. Select a screen to enlarge.</p>
+      </div>
+
+      <div class="screens-grid">
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Home · Dark screenshot" data-full="assets/screenshots/home-dark.png" data-caption="Home · Dark">
+            <img src="assets/screenshots/home-dark.png" width="780" height="1688" alt="Home screen in dark theme with synthetic fixture data" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Home · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Inbox · Dark screenshot" data-full="assets/screenshots/inbox-dark.png" data-caption="Inbox · Dark">
+            <img src="assets/screenshots/inbox-dark.png" width="780" height="1688" alt="Inbox screen with report filters and synthetic fixture data" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Inbox · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Report · Dark screenshot" data-full="assets/screenshots/report-dark.png" data-caption="Report · Dark">
+            <img src="assets/screenshots/report-dark.png" width="780" height="1688" alt="Report timeline screen with synthetic fixture data" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Report · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Program · Dark screenshot" data-full="assets/screenshots/program-dark.png" data-caption="Program · Dark">
+            <img src="assets/screenshots/program-dark.png" width="780" height="1688" alt="Program detail screen with scope and bounty information from synthetic fixtures" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Program · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Hacktivity · Dark screenshot" data-full="assets/screenshots/hacktivity-dark.png" data-caption="Hacktivity · Dark">
+            <img src="assets/screenshots/hacktivity-dark.png" width="780" height="1688" alt="Hacktivity feed with filters and synthetic fixture data" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Hacktivity · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Notifications · Dark screenshot" data-full="assets/screenshots/notifications-dark.png" data-caption="Notifications · Dark">
+            <img src="assets/screenshots/notifications-dark.png" width="780" height="1688" alt="Notifications screen with synthetic fixture data" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Notifications · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Settings · Dark screenshot" data-full="assets/screenshots/settings-dark.png" data-caption="Settings · Dark">
+            <img src="assets/screenshots/settings-dark.png" width="780" height="1688" alt="Settings screen with appearance, notifications, and privacy controls" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Settings · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Onboarding · Dark screenshot" data-full="assets/screenshots/onboarding-dark.png" data-caption="Onboarding · Dark">
+            <img src="assets/screenshots/onboarding-dark.png" width="780" height="1688" alt="Onboarding screen with the H1 mark over dither" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Onboarding · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Connect · Dark screenshot" data-full="assets/screenshots/connect-dark.png" data-caption="Connect · Dark">
+            <img src="assets/screenshots/connect-dark.png" width="780" height="1688" alt="Connect screen for entering a HackerOne username and API token" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Connect · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Programs · Dark screenshot" data-full="assets/screenshots/programs-dark.png" data-caption="Programs · Dark">
+            <img src="assets/screenshots/programs-dark.png" width="780" height="1688" alt="Programs list with synthetic fixture data" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Programs · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Profile · Dark screenshot" data-full="assets/screenshots/profile-dark.png" data-caption="Profile · Dark">
+            <img src="assets/screenshots/profile-dark.png" width="780" height="1688" alt="Profile screen with reputation and earnings from synthetic fixtures" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Profile · Dark</figcaption>
+        </figure>
+        <figure class="shot">
+          <button class="shot-btn" type="button" aria-label="Enlarge Home · Light screenshot" data-full="assets/screenshots/home-light.png" data-caption="Home · Light">
+            <img src="assets/screenshots/home-light.png" width="780" height="1688" alt="Home screen in light theme with synthetic fixture data" loading="lazy" decoding="async">
+          </button>
+          <figcaption class="mono">Home · Light</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="section-head">
+        <p class="eyebrow mono">Install</p>
+        <h2 id="install-title">Up and running in minutes</h2>
+        <p class="section-sub">Android 8.0 or newer, or a Linux x86_64 desktop. Bring your own HackerOne API token.</p>
+      </div>
+
+      <div class="install-grid">
+        <div class="card install-card">
+          <div class="install-head">
+            <h3 class="card-title">Android</h3>
+            <span class="tag mono">APK</span>
+          </div>
+          <ol class="steps">
+            <li>
+              <span class="step-num mono">01</span>
+              <div>
+                <p>Download the <strong>arm64-v8a</strong> APK for most phones, or <strong>x86_64</strong> for emulators and x86 devices.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num mono">02</span>
+              <div>
+                <p>Allow installs from unknown sources when Android asks: <strong>Settings → Apps → Special access → Install unknown apps → your browser</strong>.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num mono">03</span>
+              <div>
+                <p>Open the downloaded APK and install it. Verify the SHA-256 against <a href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/SHA256SUMS.txt">SHA256SUMS.txt</a> first if you prefer.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num mono">04</span>
+              <div>
+                <p>Open HackerOne and connect with your HackerOne username and an API token from <strong>Settings → API Token</strong>. The token is stored in the OS credential store.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div class="card install-card">
+          <div class="install-head">
+            <h3 class="card-title">Linux</h3>
+            <span class="tag mono">x86_64</span>
+          </div>
+          <ol class="steps">
+            <li>
+              <span class="step-num mono">01</span>
+              <div>
+                <p>Download <span class="mono inline-file">h1-mobile-0.2.1-linux-x86_64</span>.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num mono">02</span>
+              <div>
+                <p>Make it executable.</p>
+                <div class="code-block">
+                  <code>chmod +x h1-mobile-0.2.1-linux-x86_64</code>
+                  <button class="copy-btn copy-btn-sm" type="button" data-copy="chmod +x h1-mobile-0.2.1-linux-x86_64" aria-label="Copy chmod command">
+                    <svg class="icon icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                    <svg class="icon icon-check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    <span class="copy-text mono">Copy</span>
+                  </button>
+                </div>
+              </div>
+            </li>
+            <li>
+              <span class="step-num mono">03</span>
+              <div>
+                <p>Run it and connect with your HackerOne username and API token.</p>
+                <div class="code-block">
+                  <code>./h1-mobile-0.2.1-linux-x86_64</code>
+                  <button class="copy-btn copy-btn-sm" type="button" data-copy="./h1-mobile-0.2.1-linux-x86_64" aria-label="Copy run command">
+                    <svg class="icon icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                    <svg class="icon icon-check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    <span class="copy-text mono">Copy</span>
+                  </button>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <p class="install-note">Desktop notifications poll while the app is open. Background checks run on Android only.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="privacy" aria-labelledby="privacy-title">
+      <div class="section-head">
+        <p class="eyebrow mono">Privacy &amp; security</p>
+        <h2 id="privacy-title">Your token stays yours</h2>
+        <p class="section-sub">No developer backend, no analytics, no telemetry.</p>
+      </div>
+
+      <div class="privacy-grid">
+        <div class="card privacy-card">
+          <ul class="privacy-list">
+            <li>
+              <span class="privacy-key mono">Token storage</span>
+              <p>Stored in the OS credential store — Android Keystore-backed on Android, platform keychain on desktop. Never written to preferences, logs, or the repository.</p>
+            </li>
+            <li>
+              <span class="privacy-key mono">Encrypted cache</span>
+              <p>ChaCha20-Poly1305 with a random 256-bit key kept in the credential store. The cache fails closed: if the key is unavailable, nothing is written and no plaintext fallback exists.</p>
+            </li>
+            <li>
+              <span class="privacy-key mono">No backend</span>
+              <p>Requests go directly to <code>https://api.hackerone.com</code> with HTTP Basic auth. The client validates the exact HTTPS origin before sending credentials, including pagination links.</p>
+            </li>
+            <li>
+              <span class="privacy-key mono">No tracking</span>
+              <p>No third-party SDKs, no analytics, no telemetry, and no AI processing of report content.</p>
+            </li>
+            <li>
+              <span class="privacy-key mono">App lock</span>
+              <p>Optional device authentication, a privacy cover when the app is backgrounded, and Android screen-capture blocking. App lock is Android-only in the pinned Rune revision.</p>
+            </li>
+            <li>
+              <span class="privacy-key mono">Attachments</span>
+              <p>Risky file types show a warning before opening in your browser. The app does not embed a browser.</p>
+            </li>
+          </ul>
+        </div>
+
+        <aside class="card disclaimer-card" aria-labelledby="disclaimer-title">
+          <h3 class="card-title" id="disclaimer-title">Independent and unofficial</h3>
+          <p>This app is <strong>not affiliated with, endorsed by, or sponsored by HackerOne</strong>. HackerOne and the H1 mark are trademarks of HackerOne, used here for identification only.</p>
+          <p>HackerOne’s terms and program policies govern your use of the HackerOne API and report data. Public distribution, app-store listing, or commercial use of a third-party HackerOne client may require written permission from HackerOne; this project does not claim that permission.</p>
+          <p>Screenshots on this site use synthetic fixture data. No real user or report data is shown.</p>
+          <p class="disclaimer-links mono">
+            <a href="https://github.com/1hehaq/h1app/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+            <a href="https://github.com/1hehaq/h1app/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-party notices</a>
+          </p>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="HackerOne — back to top">
+          <img class="brand-mark" src="assets/favicon-64.png" width="32" height="32" alt="">
+          <span class="brand-name">HackerOne</span>
+        </a>
+        <p>Independent, unofficial HackerOne client for Android and desktop. Built with Rune.</p>
+        <p class="mono footer-version">v0.2.1 · 2026-12-28</p>
+      </div>
+
+      <nav class="footer-col" aria-label="Product">
+        <h2 class="footer-heading mono">Product</h2>
+        <a href="#download">Download</a>
+        <a href="#features">Features</a>
+        <a href="#screens">Screens</a>
+        <a href="#install">Install</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+
+      <nav class="footer-col" aria-label="Project">
+        <h2 class="footer-heading mono">Project</h2>
+        <a href="https://github.com/1hehaq/h1app" target="_blank" rel="noopener noreferrer">GitHub repository</a>
+        <a href="https://github.com/1hehaq/h1app/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/1hehaq/h1app/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="https://github.com/1hehaq/h1app/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
+        <a href="https://github.com/1hehaq/h1app/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
+      </nav>
+
+      <nav class="footer-col" aria-label="Release data">
+        <h2 class="footer-heading mono">Release data</h2>
+        <a href="/latest.json">latest.json</a>
+        <a href="https://github.com/1hehaq/h1app/releases/download/v0.2.1/SHA256SUMS.txt">SHA256SUMS.txt</a>
+        <a href="https://github.com/1hehaq/h1app/releases/tag/v0.2.1" target="_blank" rel="noopener noreferrer">v0.2.1 release</a>
+        <a href="https://github.com/1hehaq/h1app/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-party notices</a>
+      </nav>
+    </div>
+
+    <div class="footer-bottom">
+      <p>MIT licensed · Independent, unofficial project · Not affiliated with or endorsed by HackerOne.</p>
+      <p>Screenshots use synthetic fixture data.</p>
+      <a class="mono back-top" href="#top">Back to top ↑</a>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-label="Screenshot viewer">
+    <div class="lightbox-inner">
+      <button class="lightbox-close" type="button" aria-label="Close screenshot viewer">
+        <svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <img id="lightbox-img" src="assets/screenshots/home-dark.png" width="780" height="1688" alt="">
+      <p id="lightbox-caption" class="mono"></p>
+    </div>
+  </dialog>
+
+  <div class="sr-only" id="live-region" role="status" aria-live="polite"></div>
+</body>
+</html>
