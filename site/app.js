@@ -1,47 +1,36 @@
 (function () {
   "use strict";
 
-  var root = document.documentElement;
-  var STORAGE_KEY = "h1-theme";
-  var media = window.matchMedia("(prefers-color-scheme: dark)");
-  var themeMeta = document.querySelector('meta[name="theme-color"]');
-  var themeButtons = Array.prototype.slice.call(document.querySelectorAll("[data-theme-set]"));
-
   var canvas = document.getElementById("dither");
   var ctx = canvas ? canvas.getContext("2d") : null;
   var ditherFrame = 0;
 
-  // Coverage field: a soft bloom behind the hero copy, a faint ambient floor,
-  // and a secondary bloom behind the hero media. All fall to zero well before
-  // the edges so text sections sit on clean void.
+  // Coverage field: a bloom rising behind the lockup and lead, falling to
+  // nothing before the ink field's mask ends.
   function lum(u, v) {
-    var d1 = Math.hypot((u - 0.26) * 1.05, (v - 0.3) * 1.4);
-    var core = Math.pow(Math.max(0, 1 - d1), 1.5) * 0.46;
-    var ambient = Math.max(0, 1 - Math.hypot((u - 0.2) * 0.9, (v - 0.25) * 1.0) * 1.25) * 0.115;
-    var d2 = Math.hypot((u - 0.76) * 1.0, (v - 0.42) * 0.85);
-    var bloom2 = Math.pow(Math.max(0, 1 - d2), 2.2) * 0.14;
-    return Math.min(1, Math.max(0, core + ambient + bloom2));
+    var d1 = Math.hypot((u - 0.24) * 1.05, (v - 0.42) * 1.35);
+    var core = Math.pow(Math.max(0, 1 - d1), 1.5) * 0.5;
+    var ambient = Math.max(0, 1 - Math.hypot((u - 0.2) * 0.9, (v - 0.35) * 1.0) * 1.2) * 0.12;
+    return Math.min(1, Math.max(0, core + ambient));
   }
 
   function drawDither() {
     if (!canvas || !ctx) return;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var w = window.innerWidth;
-    var h = window.innerHeight;
+    var w = canvas.clientWidth || window.innerWidth;
+    var h = canvas.clientHeight || 800;
     canvas.width = Math.max(1, Math.round(w * dpr));
     canvas.height = Math.max(1, Math.round(h * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    var dark = root.getAttribute("data-theme") !== "light";
-    var rgb = dark ? "255,255,255" : "10,10,10";
     var cell = 4;
-    var gamma = dark ? 0.75 : 0.62;
-    var rmax = dark ? 0.48 : 0.46;
-    var alpha = dark ? 0.62 : 0.4;
+    var gamma = 0.72;
+    var rmax = 0.46;
+    var alpha = 0.24;
     var rows = Math.ceil(h / cell);
     var cols = Math.ceil(w / cell);
-    ctx.fillStyle = "rgba(" + rgb + "," + alpha + ")";
+    ctx.fillStyle = "rgba(255,255,255," + alpha + ")";
 
     for (var gy = 0; gy < rows; gy++) {
       for (var gx = 0; gx < cols; gx++) {
@@ -49,7 +38,6 @@
         var v = (gy + 0.5) * cell / h;
         var t = Math.pow(lum(u, v), gamma);
         if (t <= 0.012) continue;
-        // Dot area proportional to brightness: radius = sqrt(coverage) * Rmax.
         var radius = Math.sqrt(t) * rmax * cell;
         if (radius < 0.18) continue;
         ctx.beginPath();
@@ -65,47 +53,6 @@
       ditherFrame = 0;
       drawDither();
     });
-  }
-
-  function currentPref() {
-    var p = root.getAttribute("data-theme-pref");
-    return p === "light" || p === "system" ? p : "dark";
-  }
-
-  function resolveDark(pref) {
-    return pref === "system" ? media.matches : pref === "dark";
-  }
-
-  function applyTheme(pref, persist) {
-    var dark = resolveDark(pref);
-    root.setAttribute("data-theme", dark ? "dark" : "light");
-    root.setAttribute("data-theme-pref", pref);
-    if (themeMeta) themeMeta.setAttribute("content", dark ? "#050505" : "#F4F4F4");
-    themeButtons.forEach(function (btn) {
-      btn.setAttribute("aria-pressed", btn.getAttribute("data-theme-set") === pref ? "true" : "false");
-    });
-    if (persist) {
-      try {
-        localStorage.setItem(STORAGE_KEY, pref);
-      } catch (e) {}
-    }
-    drawDither();
-  }
-
-  themeButtons.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      applyTheme(btn.getAttribute("data-theme-set"), true);
-    });
-  });
-
-  function onSystemChange() {
-    if (currentPref() === "system") applyTheme("system", false);
-  }
-
-  if (media.addEventListener) {
-    media.addEventListener("change", onSystemChange);
-  } else if (media.addListener) {
-    media.addListener(onSystemChange);
   }
 
   window.addEventListener("resize", scheduleDither, { passive: true });
@@ -128,7 +75,8 @@
       var ta = document.createElement("textarea");
       ta.value = text;
       ta.setAttribute("readonly", "");
-      ta.className = "copy-proxy";
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
       document.body.appendChild(ta);
       ta.select();
       try {
@@ -143,14 +91,14 @@
   }
 
   Array.prototype.slice.call(document.querySelectorAll("[data-copy]")).forEach(function (btn) {
-    var textEl = btn.querySelector(".copy-text");
-    var original = textEl ? textEl.textContent : "";
+    var textEl = btn.querySelector(".copy");
+    var original = textEl ? textEl.textContent : "copy";
     var timer = 0;
     btn.addEventListener("click", function () {
       var value = btn.getAttribute("data-copy") || "";
       copyText(value).then(function () {
         btn.setAttribute("data-copied", "true");
-        if (textEl) textEl.textContent = "Copied";
+        if (textEl) textEl.textContent = "copied";
         announce("Copied to clipboard");
         window.clearTimeout(timer);
         timer = window.setTimeout(function () {
@@ -211,40 +159,30 @@
     });
   }
 
-  var header = document.querySelector(".site-header");
-  var menuBtn = document.querySelector(".menu-btn");
-  var mobileMenu = document.getElementById("mobile-menu");
-
-  function setMenu(open) {
-    if (!menuBtn || !mobileMenu) return;
-    menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
-    menuBtn.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-    if (open) mobileMenu.removeAttribute("hidden");
-    else mobileMenu.setAttribute("hidden", "");
+  // download target tabs
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs [role="tab"]'));
+  function selectTab(tab) {
+    tabs.forEach(function (t) {
+      var selected = t === tab;
+      t.setAttribute("aria-selected", selected ? "true" : "false");
+      t.tabIndex = selected ? 0 : -1;
+      var pane = document.getElementById(t.getAttribute("data-target"));
+      if (pane) pane.hidden = !selected;
+    });
   }
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener("click", function () {
+      selectTab(tab);
+    });
+    tab.addEventListener("keydown", function (e) {
+      var dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!dir) return;
+      e.preventDefault();
+      var next = tabs[(i + dir + tabs.length) % tabs.length];
+      selectTab(next);
+      next.focus();
+    });
+  });
 
-  if (menuBtn && mobileMenu) {
-    menuBtn.addEventListener("click", function () {
-      setMenu(menuBtn.getAttribute("aria-expanded") !== "true");
-    });
-    mobileMenu.addEventListener("click", function (e) {
-      if (e.target.closest("a")) setMenu(false);
-    });
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && menuBtn.getAttribute("aria-expanded") === "true") {
-        setMenu(false);
-        menuBtn.focus();
-      }
-    });
-    document.addEventListener("click", function (e) {
-      if (menuBtn.getAttribute("aria-expanded") === "true" && header && !header.contains(e.target)) {
-        setMenu(false);
-      }
-    });
-    window.addEventListener("resize", function () {
-      if (window.innerWidth > 900) setMenu(false);
-    }, { passive: true });
-  }
-
-  applyTheme(currentPref(), false);
+  drawDither();
 })();
